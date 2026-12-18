@@ -1,10 +1,20 @@
 // Utilidades compartidas por las funciones del servidor (no es un endpoint).
 import { createClient } from '@supabase/supabase-js';
 
-export const env = (k, def = '') => (process.env[k] ?? def).toString().trim();
+export const env = (k, def = '') => (process.env[k] ?? def).toString().trim().replace(/^["']+|["']+$/g, '').trim();
+
+// Acepta la URL de Supabase aunque venga con espacios, barra final, /rest/v1 o solo el ID del proyecto.
+export function supabaseUrl() {
+  let u = env('SUPABASE_URL');
+  const panel = u.match(/supabase\.com\/dashboard\/project\/([a-z0-9]{15,})/i);
+  if (panel) return `https://${panel[1]}.supabase.co`;
+  if (/^[a-z0-9]{15,}$/i.test(u)) return `https://${u}.supabase.co`;
+  if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u;
+  return u.replace(/\/(rest|auth)\/v1.*$/i, '').replace(/\/+$/, '');
+}
 
 export function adminClient() {
-  const url = env('SUPABASE_URL');
+  const url = supabaseUrl();
   const key = env('SUPABASE_SERVICE_ROLE_KEY');
   if (!url || !key) throw new Error('Faltan SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en Vercel');
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
