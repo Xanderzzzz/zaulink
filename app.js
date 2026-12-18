@@ -50,6 +50,7 @@ function telefono(raw) {
 function errorTxt(e) {
   const m = e?.message || String(e);
   if (e?.code === '42501' || /row-level security/i.test(m)) return 'Tu licencia no está activa. Comunícate con el administrador.';
+  if (/Failed to execute 'fetch'|Invalid value|ISO-8859/i.test(m)) return 'La configuración de claves en Vercel tiene un error. Revisa SUPABASE_URL y SUPABASE_ANON_KEY.';
   if (/Failed to fetch|NetworkError/i.test(m)) return 'Sin conexión. Revisa tu internet e inténtalo de nuevo.';
   return m;
 }
@@ -472,7 +473,7 @@ document.addEventListener('submit', async ev => {
   try {
     if (f.id === 'f-login') {
       const { error } = await sb.auth.signInWithPassword({ email: $('l-correo').value.trim(), password: $('l-clave').value });
-      if (error) toast(/Invalid login/i.test(error.message) ? 'Correo o contraseña incorrectos' : errorTxt(error));
+      if (error) toast(/Invalid login/i.test(error.message) ? 'Correo o contraseña incorrectos' : /Email not confirmed/i.test(error.message) ? 'Ese usuario no está confirmado. En Supabase márcalo como confirmado.' : 'No se pudo iniciar sesión: ' + errorTxt(error));
     }
     if (f.id === 'f-nueva') {
       const { error } = await sb.auth.updateUser({ password: $('n-clave').value });
