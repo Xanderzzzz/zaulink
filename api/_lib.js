@@ -14,7 +14,8 @@ export function supabaseUrl() {
 }
 
 // Las claves nunca llevan espacios: se quitan por si se copiaron con saltos de línea.
-export const clave = k => env(k).replace(/\s+/g, '');
+export const clave = k => env(k).replace(/[\s\u200B-\u200D\uFEFF]+/g, '');
+export const claveRecortada = k => /[^A-Za-z0-9._\-]/.test(clave(k));
 
 // Revisa qué tipo de clave es: 'anon', 'service_role' o '' si no se reconoce.
 export function tipoClave(k) {
