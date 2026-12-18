@@ -60,7 +60,7 @@ function leerNomina(filas) {
 // ---------- estado ----------
 let sb = null, sesion = null;
 const D = { perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [] };
-const U = { waMenu: null, tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
+const U = { tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
 
 const curso = id => D.cursos.find(c => c.id === id);
 const tipo = id => D.tipos.find(t => t.id === id);
@@ -202,8 +202,7 @@ function mensaje(t) {
   const e = alumno(), v = valores(t), asunto = llenar(t.asunto, v), cuerpo = llenar(t.cuerpo, v);
   const correo = correoOk(e?.correo) ? e.correo.trim() : '', tel = telefono(e?.telefono);
   return { asunto, cuerpo, correo, tel, h: hash((e?.id || '') + t.id + asunto + cuerpo),
-    wa: tel ? (ANDROID ? waIntent(tel, cuerpo) : `https://wa.me/${tel}?text=${encodeURIComponent(cuerpo)}`) : '',
-    waNormal: tel && ANDROID ? waIntent(tel, cuerpo, 'com.whatsapp') : '', waBusiness: tel && ANDROID ? waIntent(tel, cuerpo, 'com.whatsapp.w4b') : '' };
+    wa: tel ? (ANDROID ? waIntent(tel, cuerpo) : `https://wa.me/${tel}?text=${encodeURIComponent(cuerpo)}`) : '' };
 }
 
 function fila(t, e) {
@@ -226,18 +225,10 @@ function fila(t, e) {
    ${campos ? `<div class="flds">${campos}</div>` : ''}
    <div class="acciones">
     <button class="pri" data-send="${t.id}" ${ok && M.correo && !enviando ? '' : 'disabled'}>${enviando ? 'Enviando…' : 'Enviar correo'}</button>
-    ${ANDROID ? `<button class="btn wa" data-waelegir="${t.id}" ${ok && M.tel ? '' : 'disabled'}>WhatsApp</button>` : `<a class="btn wa" data-wa="${t.id}" href="${esc(ok && M.wa || '#')}" target="_blank" rel="noopener" aria-disabled="${!(ok && M.wa)}">WhatsApp</a>`}
+    <a class="btn wa" data-wa="${t.id}" href="${esc(ok && M.wa || '#')}" ${ANDROID ? '' : 'target="_blank" rel="noopener"'} aria-disabled="${!(ok && M.wa)}">WhatsApp</a>
     <button class="sm" data-ver="${t.id}">${U.ver === t.id ? 'Ocultar mensaje' : 'Ver mensaje'}</button>
    </div>
-   ${U.waMenu === t.id && ok && M.tel ? `<div class="wamenu" role="dialog" aria-label="Elegir WhatsApp">
-    <b>¿Cómo lo envías por WhatsApp?</b>
-    <a class="btn wa" data-wa="${t.id}" data-modo="directo" href="${esc(M.wa)}">Abrir el chat del representante</a>
-    <p class="sample" style="margin-top:-4px">Va directo al chat con el mensaje escrito. Si tu celular tiene WhatsApp clonado, puede preguntarte cuál usar.</p>
-    ${navigator.share ? `<button class="btn wa" data-wacomp="${t.id}">Elegir WhatsApp (incluye el clonado)</button>
-    <p class="sample" style="margin-top:-4px">Se abre el menú de tu celular con todos tus WhatsApp. Elige el que quieras y luego busca al representante: ${esc(alumno()?.representante || '')} (+${esc(M.tel)}).</p>` : ''}
-    <label class="recordar"><input type="checkbox" id="wa-recordar"> Recordar mi elección en este celular</label>
-    <button class="sm" data-wacerrar="1">Cancelar</button>
-   </div>` : ''}
+   ${ANDROID && ok && M.tel && navigator.share ? `<p class="waotra">¿No aparece tu otro WhatsApp? <button class="enlace" data-wacomp="${t.id}">Compartir con otra app</button></p>` : ''}
    ${hecho ? `<p class="okmsg">✓ ${esc(U.ultimoTxt || 'Listo.')}</p>` : ''}
    ${nota ? `<p class="nota">${esc(nota)}</p>` : ''}
    ${U.ver === t.id && e ? `<pre class="prev">${esc(M.asunto + '\n\n' + M.cuerpo)}</pre>` : ''}
@@ -278,7 +269,6 @@ async function enviarCorreo(t) {
   }
 }
 
-function recordarWa(modo) { try { if ($('wa-recordar')?.checked) localStorage.setItem('zaulink-wa', modo); } catch {} }
 // Menú de compartir del celular: muestra todos los WhatsApp instalados, también el clonado.
 async function compartirWa(t) {
   const M = mensaje(t);
@@ -413,7 +403,6 @@ function vPerfil() {
    <button class="pri" style="justify-self:start">Guardar perfil</button>
   </form>
   <div></div>
-  ${ANDROID ? `<div class="panel"><h2>WhatsApp en este celular</h2><p style="margin:0">${(() => { let f = ''; try { f = localStorage.getItem('zaulink-wa') || ''; } catch {} return f ? (f === 'compartir' ? 'Se abre siempre el <b>menú para elegir WhatsApp</b> (incluye el clonado).' : 'Se abre siempre <b>directo el chat</b> del representante.') : 'Cada vez te pregunta cómo enviar por WhatsApp.'; })()}</p><button id="wa-olvidar" style="justify-self:start">Volver a preguntar cada vez</button></div>` : ''}
   <form class="panel" id="f-clave">
    <h2>Cambiar contraseña</h2>
    <label>Nueva contraseña (mínimo 8 caracteres)<input id="pf-clave" type="password" autocomplete="new-password" minlength="8"></label>
@@ -469,15 +458,7 @@ document.addEventListener('click', async ev => {
   // Panel
   if (d.cursel) { U.cursoId = d.cursel; U.estId = null; U.ultimo = null; vPanel(); return; }
   if (d.send) { enviarCorreo(tipo(d.send)); return; }
-  if (d.waelegir) {
-    let fijo = ''; try { fijo = localStorage.getItem('zaulink-wa') || ''; } catch {}
-    if (fijo === 'compartir' && navigator.share) { compartirWa(tipo(d.waelegir)); return; }
-    if (fijo) { const t = tipo(d.waelegir), M = mensaje(t); registrarWa(t); location.href = M.wa; return; }
-    U.waMenu = d.waelegir; vPanel(); return;
-  }
-  if (d.wacerrar) { U.waMenu = null; vPanel(); return; }
-  if (d.wacomp) { recordarWa('compartir'); U.waMenu = null; compartirWa(tipo(d.wacomp)); return; }
-  if (d.wa && d.modo) { recordarWa(d.modo); U.waMenu = null; }
+  if (d.wacomp) { compartirWa(tipo(d.wacomp)); return; }
   if (d.wa) { if (b.getAttribute('aria-disabled') === 'true') { ev.preventDefault(); return; } registrarWa(tipo(d.wa)); return; }
   if (d.ver) { U.ver = U.ver === d.ver ? null : d.ver; vPanel(); return; }
   if (d.dia && d.t) { exDe(d.t).fecha_reunion = diaRapido(d.dia); vPanel(); return; }
@@ -544,8 +525,6 @@ document.addEventListener('click', async ev => {
     await q(sb.rpc('restaurar_plantillas')); D.tipos = await q(sb.from('tipos_comunicado').select('*').order('orden')); U.armado = ''; U.tipoEd = D.tipos[0]?.id; toast('Plantillas restauradas'); vPlantillas(); return;
   }
   if (d.var) { const ta = $('t-cuerpo'), ins = `{${d.var}}`, s = ta.selectionStart ?? ta.value.length; ta.value = ta.value.slice(0, s) + ins + ta.value.slice(ta.selectionEnd ?? s); ta.focus(); ta.selectionStart = ta.selectionEnd = s + ins.length; return; }
-
-  if (b.id === 'wa-olvidar') { try { localStorage.removeItem('zaulink-wa'); } catch {} toast('Listo: te preguntará cada vez'); vPerfil(); return; }
 
   // Admin
   if (d.clave) {
