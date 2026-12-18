@@ -202,7 +202,8 @@ function mensaje(t) {
   const e = alumno(), v = valores(t), asunto = llenar(t.asunto, v), cuerpo = llenar(t.cuerpo, v);
   const correo = correoOk(e?.correo) ? e.correo.trim() : '', tel = telefono(e?.telefono);
   return { asunto, cuerpo, correo, tel, h: hash((e?.id || '') + t.id + asunto + cuerpo),
-    wa: tel ? (ANDROID ? waIntent(tel, cuerpo) : `https://wa.me/${tel}?text=${encodeURIComponent(cuerpo)}`) : '' };
+    // Mismo enlace que usaba el Apps Script: en Android con WhatsApp clonado muestra «Abrir con».
+    wa: tel ? `https://wa.me/${tel}?text=${encodeURIComponent(cuerpo)}` : '' };
 }
 
 function fila(t, e) {
@@ -225,7 +226,7 @@ function fila(t, e) {
    ${campos ? `<div class="flds">${campos}</div>` : ''}
    <div class="acciones">
     <button class="pri" data-send="${t.id}" ${ok && M.correo && !enviando ? '' : 'disabled'}>${enviando ? 'Enviando…' : 'Enviar correo'}</button>
-    <a class="btn wa" data-wa="${t.id}" href="${esc(ok && M.wa || '#')}" ${ANDROID ? '' : 'target="_blank" rel="noopener"'} aria-disabled="${!(ok && M.wa)}">WhatsApp</a>
+    <a class="btn wa" data-wa="${t.id}" href="${esc(ok && M.wa || '#')}" target="_blank" rel="noopener" aria-disabled="${!(ok && M.wa)}">WhatsApp</a>
     <button class="sm" data-ver="${t.id}">${U.ver === t.id ? 'Ocultar mensaje' : 'Ver mensaje'}</button>
    </div>
    ${ANDROID && ok && M.tel && navigator.share ? `<p class="waotra">¿No aparece tu otro WhatsApp? <button class="enlace" data-wacomp="${t.id}">Compartir con otra app</button></p>` : ''}
