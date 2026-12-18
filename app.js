@@ -165,6 +165,7 @@ function vLogin() {
     <button class="pri" id="l-entrar">Entrar</button>
     <button type="button" id="l-olvido" style="border:0">Olvidé mi contraseña</button>
     <p class="sample">¿Aún no tienes cuenta? Solicítala a tu proveedor de ZauLink.</p>
+    ${EN_APP ? '' : '<p class="sample"><a href="/descargas/ZauLink.apk">Descargar la app para Android</a></p>'}
    </form></div>`;
 }
 

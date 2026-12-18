@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.application'
+}
+
+def codigo = (System.getenv('VERSION_CODE') ?: '1') as Integer
+
+android {
+    namespace 'com.zaulink.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.zaulink.app'
+        minSdk 24
+        targetSdk 34
+        versionCode codigo
+        versionName "1.0.${codigo}"
+    }
+
+    // Firma definitiva: solo si existen los secretos en GitHub (ver android/README.md).
+    def conFirma = System.getenv('KEYSTORE_PASSWORD') != null && file('release.jks').exists()
+    signingConfigs {
+        if (conFirma) {
+            release {
+                storeFile file('release.jks')
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                keyPassword System.getenv('KEY_PASSWORD') ?: System.getenv('KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig conFirma ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
