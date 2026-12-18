@@ -24,12 +24,8 @@ const correoOk = s => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(String(s || 
 const genClave = () => { const a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; const r = crypto.getRandomValues(new Uint32Array(10)); r.forEach(n => s += a[n % a.length]); return s; };
 
 // ---------- WhatsApp ----------
-const ANDROID = /Android/i.test(navigator.userAgent) || navigator.userAgentData?.platform === 'Android';
-// En Android, un enlace «intent» sin paquete hace que el sistema muestre «Abrir con» si hay dos WhatsApp.
-const waIntent = (tel, texto, paquete) => `intent://send?phone=${tel}&text=${encodeURIComponent(texto)}#Intent;scheme=whatsapp;${paquete ? 'package=' + paquete + ';' : ''}S.browser_fallback_url=${encodeURIComponent(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`)};end`;
-
-// Variante B: pide a Android abrir el enlace wa.me como lo hace Google Sheets (acción VIEW).
-const waVista = (tel, texto) => `intent://wa.me/${tel}?text=${encodeURIComponent(texto)}#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${encodeURIComponent(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`)};end`;
+// Dentro de la app de Android, los enlaces wa.me los abre el sistema y aparece «Abrir con» (WhatsApp normal o clonado).
+const EN_APP = /ZauLinkApp/i.test(navigator.userAgent);
 
 // ---------- lectura de Excel ----------
 const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
@@ -205,7 +201,6 @@ function mensaje(t) {
   const e = alumno(), v = valores(t), asunto = llenar(t.asunto, v), cuerpo = llenar(t.cuerpo, v);
   const correo = correoOk(e?.correo) ? e.correo.trim() : '', tel = telefono(e?.telefono);
   return { asunto, cuerpo, correo, tel, h: hash((e?.id || '') + t.id + asunto + cuerpo),
-    // Mismo enlace que usaba el Apps Script: en Android con WhatsApp clonado muestra «Abrir con».
     wa: tel ? `https://wa.me/${tel}?text=${encodeURIComponent(cuerpo)}` : '' };
 }
 
@@ -229,10 +224,9 @@ function fila(t, e) {
    ${campos ? `<div class="flds">${campos}</div>` : ''}
    <div class="acciones">
     <button class="pri" data-send="${t.id}" ${ok && M.correo && !enviando ? '' : 'disabled'}>${enviando ? 'Enviando…' : 'Enviar correo'}</button>
-    <a class="btn wa" data-wa="${t.id}" href="${esc(ok && M.wa || '#')}" ${ANDROID ? '' : 'target="_blank" rel="noopener"'} aria-disabled="${!(ok && M.wa)}">WhatsApp</a>
+    <a class="btn wa" data-wa="${t.id}" href="${esc(ok && M.wa || '#')}" target="_blank" rel="noopener" aria-disabled="${!(ok && M.wa)}">WhatsApp</a>
     <button class="sm" data-ver="${t.id}">${U.ver === t.id ? 'Ocultar mensaje' : 'Ver mensaje'}</button>
    </div>
-   ${ANDROID && ok && M.tel ? `<p class="waotra">¿No te preguntó cuál WhatsApp? <a class="enlace" data-wa="${t.id}" href="${esc(waVista(M.tel, M.cuerpo))}">Probar forma B</a>${navigator.share ? ` · <button class="enlace" data-wacomp="${t.id}">Compartir</button>` : ''}</p>` : ''}
    ${hecho ? `<p class="okmsg">✓ ${esc(U.ultimoTxt || 'Listo.')}</p>` : ''}
    ${nota ? `<p class="nota">${esc(nota)}</p>` : ''}
    ${U.ver === t.id && e ? `<pre class="prev">${esc(M.asunto + '\n\n' + M.cuerpo)}</pre>` : ''}
@@ -273,12 +267,6 @@ async function enviarCorreo(t) {
   }
 }
 
-// Menú de compartir del celular: muestra todos los WhatsApp instalados, también el clonado.
-async function compartirWa(t) {
-  const M = mensaje(t);
-  try { await navigator.share({ text: M.cuerpo }); registrarWa(t); }
-  catch (e) { if (e?.name !== 'AbortError') toast('Tu celular no permitió compartir. Usa «Abrir el chat del representante».'); vPanel(); }
-}
 async function registrarWa(t) {
   const e = alumno(), M = mensaje(t);
   if (U.enviados[M.h]) return; // ya contado por correo
@@ -462,7 +450,6 @@ document.addEventListener('click', async ev => {
   // Panel
   if (d.cursel) { U.cursoId = d.cursel; U.estId = null; U.ultimo = null; vPanel(); return; }
   if (d.send) { enviarCorreo(tipo(d.send)); return; }
-  if (d.wacomp) { compartirWa(tipo(d.wacomp)); return; }
   if (d.wa) { if (b.getAttribute('aria-disabled') === 'true') { ev.preventDefault(); return; } registrarWa(tipo(d.wa)); return; }
   if (d.ver) { U.ver = U.ver === d.ver ? null : d.ver; vPanel(); return; }
   if (d.dia && d.t) { exDe(d.t).fecha_reunion = diaRapido(d.dia); vPanel(); return; }
