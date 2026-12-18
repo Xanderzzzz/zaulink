@@ -230,8 +230,11 @@ function fila(t, e) {
     <button class="sm" data-ver="${t.id}">${U.ver === t.id ? 'Ocultar mensaje' : 'Ver mensaje'}</button>
    </div>
    ${U.waMenu === t.id && ok && M.tel ? `<div class="wamenu" role="dialog" aria-label="Elegir WhatsApp">
-    <b>¿Con cuál WhatsApp lo envías?</b>
-    <div class="acciones"><a class="btn wa" data-wa="${t.id}" data-pkg="com.whatsapp" href="${esc(M.waNormal)}">WhatsApp</a><a class="btn wa" data-wa="${t.id}" data-pkg="com.whatsapp.w4b" href="${esc(M.waBusiness)}">WhatsApp Business</a></div>
+    <b>¿Cómo lo envías por WhatsApp?</b>
+    <a class="btn wa" data-wa="${t.id}" data-modo="directo" href="${esc(M.wa)}">Abrir el chat del representante</a>
+    <p class="sample" style="margin-top:-4px">Va directo al chat con el mensaje escrito. Si tu celular tiene WhatsApp clonado, puede preguntarte cuál usar.</p>
+    ${navigator.share ? `<button class="btn wa" data-wacomp="${t.id}">Elegir WhatsApp (incluye el clonado)</button>
+    <p class="sample" style="margin-top:-4px">Se abre el menú de tu celular con todos tus WhatsApp. Elige el que quieras y luego busca al representante: ${esc(alumno()?.representante || '')} (+${esc(M.tel)}).</p>` : ''}
     <label class="recordar"><input type="checkbox" id="wa-recordar"> Recordar mi elección en este celular</label>
     <button class="sm" data-wacerrar="1">Cancelar</button>
    </div>` : ''}
@@ -275,6 +278,13 @@ async function enviarCorreo(t) {
   }
 }
 
+function recordarWa(modo) { try { if ($('wa-recordar')?.checked) localStorage.setItem('zaulink-wa', modo); } catch {} }
+// Menú de compartir del celular: muestra todos los WhatsApp instalados, también el clonado.
+async function compartirWa(t) {
+  const M = mensaje(t);
+  try { await navigator.share({ text: M.cuerpo }); registrarWa(t); }
+  catch (e) { if (e?.name !== 'AbortError') toast('Tu celular no permitió compartir. Usa «Abrir el chat del representante».'); vPanel(); }
+}
 async function registrarWa(t) {
   const e = alumno(), M = mensaje(t);
   if (U.enviados[M.h]) return; // ya contado por correo
@@ -403,7 +413,7 @@ function vPerfil() {
    <button class="pri" style="justify-self:start">Guardar perfil</button>
   </form>
   <div></div>
-  ${ANDROID ? `<div class="panel"><h2>WhatsApp en este celular</h2><p style="margin:0">${(() => { let f = ''; try { f = localStorage.getItem('zaulink-wa') || ''; } catch {} return f ? 'Se abre siempre con <b>' + (f === 'com.whatsapp.w4b' ? 'WhatsApp Business' : 'WhatsApp') + '</b>.' : 'Cada vez te pregunta con cuál WhatsApp enviar.'; })()}</p><button id="wa-olvidar" style="justify-self:start">Volver a preguntar cada vez</button></div>` : ''}
+  ${ANDROID ? `<div class="panel"><h2>WhatsApp en este celular</h2><p style="margin:0">${(() => { let f = ''; try { f = localStorage.getItem('zaulink-wa') || ''; } catch {} return f ? (f === 'compartir' ? 'Se abre siempre el <b>menú para elegir WhatsApp</b> (incluye el clonado).' : 'Se abre siempre <b>directo el chat</b> del representante.') : 'Cada vez te pregunta cómo enviar por WhatsApp.'; })()}</p><button id="wa-olvidar" style="justify-self:start">Volver a preguntar cada vez</button></div>` : ''}
   <form class="panel" id="f-clave">
    <h2>Cambiar contraseña</h2>
    <label>Nueva contraseña (mínimo 8 caracteres)<input id="pf-clave" type="password" autocomplete="new-password" minlength="8"></label>
@@ -461,11 +471,13 @@ document.addEventListener('click', async ev => {
   if (d.send) { enviarCorreo(tipo(d.send)); return; }
   if (d.waelegir) {
     let fijo = ''; try { fijo = localStorage.getItem('zaulink-wa') || ''; } catch {}
-    if (fijo) { const M = mensaje(tipo(d.waelegir)); registrarWa(tipo(d.waelegir)); location.href = waIntent(M.tel, M.cuerpo, fijo); return; }
+    if (fijo === 'compartir' && navigator.share) { compartirWa(tipo(d.waelegir)); return; }
+    if (fijo) { const t = tipo(d.waelegir), M = mensaje(t); registrarWa(t); location.href = M.wa; return; }
     U.waMenu = d.waelegir; vPanel(); return;
   }
   if (d.wacerrar) { U.waMenu = null; vPanel(); return; }
-  if (d.wa && d.pkg) { try { if ($('wa-recordar')?.checked) localStorage.setItem('zaulink-wa', d.pkg); } catch {} U.waMenu = null; }
+  if (d.wacomp) { recordarWa('compartir'); U.waMenu = null; compartirWa(tipo(d.wacomp)); return; }
+  if (d.wa && d.modo) { recordarWa(d.modo); U.waMenu = null; }
   if (d.wa) { if (b.getAttribute('aria-disabled') === 'true') { ev.preventDefault(); return; } registrarWa(tipo(d.wa)); return; }
   if (d.ver) { U.ver = U.ver === d.ver ? null : d.ver; vPanel(); return; }
   if (d.dia && d.t) { exDe(d.t).fecha_reunion = diaRapido(d.dia); vPanel(); return; }

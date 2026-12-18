@@ -55,7 +55,7 @@ main.full{max-width:none;padding:0}
 .badge{font-size:13px;border:1px solid currentColor;border-radius:999px;padding:0 8px;flex:none}
 .nota{margin:0;font-size:14px;color:var(--warn)}
 .wamenu{border:2px solid #25d366;border-radius:12px;padding:14px;display:grid;gap:10px}
-.wamenu .acciones a{flex:1 1 140px}
+.wamenu>.btn{width:100%}
 .recordar{display:flex;gap:8px;align-items:center;font-weight:500}
 .wamenu button{justify-self:start}
 .okmsg{margin:0;font-weight:600;color:var(--ok)}
