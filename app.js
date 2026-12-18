@@ -24,7 +24,7 @@ const correoOk = s => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(String(s || 
 const genClave = () => { const a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; const r = crypto.getRandomValues(new Uint32Array(10)); r.forEach(n => s += a[n % a.length]); return s; };
 
 // ---------- WhatsApp ----------
-const ANDROID = /Android/i.test(navigator.userAgent);
+const ANDROID = /Android/i.test(navigator.userAgent) || navigator.userAgentData?.platform === 'Android';
 // En Android, un enlace «intent» sin paquete hace que el sistema muestre «Abrir con» si hay dos WhatsApp.
 const waIntent = (tel, texto, paquete) => `intent://send?phone=${tel}&text=${encodeURIComponent(texto)}#Intent;scheme=whatsapp;${paquete ? 'package=' + paquete + ';' : ''}S.browser_fallback_url=${encodeURIComponent(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`)};end`;
 
@@ -60,7 +60,7 @@ function leerNomina(filas) {
 // ---------- estado ----------
 let sb = null, sesion = null;
 const D = { perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [] };
-const U = { tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
+const U = { waMenu: null, tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
 
 const curso = id => D.cursos.find(c => c.id === id);
 const tipo = id => D.tipos.find(t => t.id === id);
@@ -226,10 +226,15 @@ function fila(t, e) {
    ${campos ? `<div class="flds">${campos}</div>` : ''}
    <div class="acciones">
     <button class="pri" data-send="${t.id}" ${ok && M.correo && !enviando ? '' : 'disabled'}>${enviando ? 'Enviando…' : 'Enviar correo'}</button>
-    <a class="btn wa" data-wa="${t.id}" href="${esc(ok && M.wa || '#')}" ${ANDROID ? '' : 'target="_blank" rel="noopener"'} aria-disabled="${!(ok && M.wa)}">WhatsApp</a>
+    ${ANDROID ? `<button class="btn wa" data-waelegir="${t.id}" ${ok && M.tel ? '' : 'disabled'}>WhatsApp</button>` : `<a class="btn wa" data-wa="${t.id}" href="${esc(ok && M.wa || '#')}" target="_blank" rel="noopener" aria-disabled="${!(ok && M.wa)}">WhatsApp</a>`}
     <button class="sm" data-ver="${t.id}">${U.ver === t.id ? 'Ocultar mensaje' : 'Ver mensaje'}</button>
    </div>
-   ${ANDROID && ok && M.tel ? `<p class="waelegir">Abrir directo en: <a data-wa="${t.id}" href="${esc(M.waNormal)}">WhatsApp</a> · <a data-wa="${t.id}" href="${esc(M.waBusiness)}">WhatsApp Business</a></p>` : ''}
+   ${U.waMenu === t.id && ok && M.tel ? `<div class="wamenu" role="dialog" aria-label="Elegir WhatsApp">
+    <b>¿Con cuál WhatsApp lo envías?</b>
+    <div class="acciones"><a class="btn wa" data-wa="${t.id}" data-pkg="com.whatsapp" href="${esc(M.waNormal)}">WhatsApp</a><a class="btn wa" data-wa="${t.id}" data-pkg="com.whatsapp.w4b" href="${esc(M.waBusiness)}">WhatsApp Business</a></div>
+    <label class="recordar"><input type="checkbox" id="wa-recordar"> Recordar mi elección en este celular</label>
+    <button class="sm" data-wacerrar="1">Cancelar</button>
+   </div>` : ''}
    ${hecho ? `<p class="okmsg">✓ ${esc(U.ultimoTxt || 'Listo.')}</p>` : ''}
    ${nota ? `<p class="nota">${esc(nota)}</p>` : ''}
    ${U.ver === t.id && e ? `<pre class="prev">${esc(M.asunto + '\n\n' + M.cuerpo)}</pre>` : ''}
@@ -398,6 +403,7 @@ function vPerfil() {
    <button class="pri" style="justify-self:start">Guardar perfil</button>
   </form>
   <div></div>
+  ${ANDROID ? `<div class="panel"><h2>WhatsApp en este celular</h2><p style="margin:0">${(() => { let f = ''; try { f = localStorage.getItem('zaulink-wa') || ''; } catch {} return f ? 'Se abre siempre con <b>' + (f === 'com.whatsapp.w4b' ? 'WhatsApp Business' : 'WhatsApp') + '</b>.' : 'Cada vez te pregunta con cuál WhatsApp enviar.'; })()}</p><button id="wa-olvidar" style="justify-self:start">Volver a preguntar cada vez</button></div>` : ''}
   <form class="panel" id="f-clave">
    <h2>Cambiar contraseña</h2>
    <label>Nueva contraseña (mínimo 8 caracteres)<input id="pf-clave" type="password" autocomplete="new-password" minlength="8"></label>
@@ -453,6 +459,13 @@ document.addEventListener('click', async ev => {
   // Panel
   if (d.cursel) { U.cursoId = d.cursel; U.estId = null; U.ultimo = null; vPanel(); return; }
   if (d.send) { enviarCorreo(tipo(d.send)); return; }
+  if (d.waelegir) {
+    let fijo = ''; try { fijo = localStorage.getItem('zaulink-wa') || ''; } catch {}
+    if (fijo) { const M = mensaje(tipo(d.waelegir)); registrarWa(tipo(d.waelegir)); location.href = waIntent(M.tel, M.cuerpo, fijo); return; }
+    U.waMenu = d.waelegir; vPanel(); return;
+  }
+  if (d.wacerrar) { U.waMenu = null; vPanel(); return; }
+  if (d.wa && d.pkg) { try { if ($('wa-recordar')?.checked) localStorage.setItem('zaulink-wa', d.pkg); } catch {} U.waMenu = null; }
   if (d.wa) { if (b.getAttribute('aria-disabled') === 'true') { ev.preventDefault(); return; } registrarWa(tipo(d.wa)); return; }
   if (d.ver) { U.ver = U.ver === d.ver ? null : d.ver; vPanel(); return; }
   if (d.dia && d.t) { exDe(d.t).fecha_reunion = diaRapido(d.dia); vPanel(); return; }
@@ -519,6 +532,8 @@ document.addEventListener('click', async ev => {
     await q(sb.rpc('restaurar_plantillas')); D.tipos = await q(sb.from('tipos_comunicado').select('*').order('orden')); U.armado = ''; U.tipoEd = D.tipos[0]?.id; toast('Plantillas restauradas'); vPlantillas(); return;
   }
   if (d.var) { const ta = $('t-cuerpo'), ins = `{${d.var}}`, s = ta.selectionStart ?? ta.value.length; ta.value = ta.value.slice(0, s) + ins + ta.value.slice(ta.selectionEnd ?? s); ta.focus(); ta.selectionStart = ta.selectionEnd = s + ins.length; return; }
+
+  if (b.id === 'wa-olvidar') { try { localStorage.removeItem('zaulink-wa'); } catch {} toast('Listo: te preguntará cada vez'); vPerfil(); return; }
 
   // Admin
   if (d.clave) {

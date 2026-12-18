@@ -54,7 +54,10 @@ main.full{max-width:none;padding:0}
 .acciones{display:flex;flex-wrap:wrap;gap:8px}
 .badge{font-size:13px;border:1px solid currentColor;border-radius:999px;padding:0 8px;flex:none}
 .nota{margin:0;font-size:14px;color:var(--warn)}
-.waelegir{margin:-4px 0 0;font-size:14px;color:var(--mute)}.waelegir a{color:var(--ink);font-weight:600;padding:8px 4px;display:inline-block}
+.wamenu{border:2px solid #25d366;border-radius:12px;padding:14px;display:grid;gap:10px}
+.wamenu .acciones a{flex:1 1 140px}
+.recordar{display:flex;gap:8px;align-items:center;font-weight:500}
+.wamenu button{justify-self:start}
 .okmsg{margin:0;font-weight:600;color:var(--ok)}
 .vacio{color:var(--mute);font-size:15px}
 .sample{font-size:13px;color:var(--mute);margin:0}
