@@ -54,6 +54,7 @@ main.full{max-width:none;padding:0}
 .acciones{display:flex;flex-wrap:wrap;gap:8px}
 .badge{font-size:13px;border:1px solid currentColor;border-radius:999px;padding:0 8px;flex:none}
 .nota{margin:0;font-size:14px;color:var(--warn)}
+.waelegir{margin:-4px 0 0;font-size:14px;color:var(--mute)}.waelegir a{color:var(--ink);font-weight:600;padding:8px 4px;display:inline-block}
 .okmsg{margin:0;font-weight:600;color:var(--ok)}
 .vacio{color:var(--mute);font-size:15px}
 .sample{font-size:13px;color:var(--mute);margin:0}

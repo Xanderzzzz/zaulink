@@ -23,6 +23,11 @@ const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('o
 const correoOk = s => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(String(s || '').trim());
 const genClave = () => { const a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; const r = crypto.getRandomValues(new Uint32Array(10)); r.forEach(n => s += a[n % a.length]); return s; };
 
+// ---------- WhatsApp ----------
+const ANDROID = /Android/i.test(navigator.userAgent);
+// En Android, un enlace «intent» sin paquete hace que el sistema muestre «Abrir con» si hay dos WhatsApp.
+const waIntent = (tel, texto, paquete) => `intent://send?phone=${tel}&text=${encodeURIComponent(texto)}#Intent;scheme=whatsapp;${paquete ? 'package=' + paquete + ';' : ''}S.browser_fallback_url=${encodeURIComponent(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`)};end`;
+
 // ---------- lectura de Excel ----------
 const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
 const cargarXLSX = () => window.XLSX ? Promise.resolve() : new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = XLSX_URL; sc.onload = ok; sc.onerror = () => mal(new Error('No se pudo cargar el lector de Excel. Revisa tu internet.')); document.head.appendChild(sc); });
@@ -196,7 +201,9 @@ function faltantes(t) {
 function mensaje(t) {
   const e = alumno(), v = valores(t), asunto = llenar(t.asunto, v), cuerpo = llenar(t.cuerpo, v);
   const correo = correoOk(e?.correo) ? e.correo.trim() : '', tel = telefono(e?.telefono);
-  return { asunto, cuerpo, correo, tel, h: hash((e?.id || '') + t.id + asunto + cuerpo), wa: tel ? `https://wa.me/${tel}?text=${encodeURIComponent(cuerpo)}` : '' };
+  return { asunto, cuerpo, correo, tel, h: hash((e?.id || '') + t.id + asunto + cuerpo),
+    wa: tel ? (ANDROID ? waIntent(tel, cuerpo) : `https://wa.me/${tel}?text=${encodeURIComponent(cuerpo)}`) : '',
+    waNormal: tel && ANDROID ? waIntent(tel, cuerpo, 'com.whatsapp') : '', waBusiness: tel && ANDROID ? waIntent(tel, cuerpo, 'com.whatsapp.w4b') : '' };
 }
 
 function fila(t, e) {
@@ -219,9 +226,10 @@ function fila(t, e) {
    ${campos ? `<div class="flds">${campos}</div>` : ''}
    <div class="acciones">
     <button class="pri" data-send="${t.id}" ${ok && M.correo && !enviando ? '' : 'disabled'}>${enviando ? 'Enviando…' : 'Enviar correo'}</button>
-    <a class="btn wa" data-wa="${t.id}" href="${esc(ok && M.wa || '#')}" target="_blank" rel="noopener" aria-disabled="${!(ok && M.wa)}">WhatsApp</a>
+    <a class="btn wa" data-wa="${t.id}" href="${esc(ok && M.wa || '#')}" ${ANDROID ? '' : 'target="_blank" rel="noopener"'} aria-disabled="${!(ok && M.wa)}">WhatsApp</a>
     <button class="sm" data-ver="${t.id}">${U.ver === t.id ? 'Ocultar mensaje' : 'Ver mensaje'}</button>
    </div>
+   ${ANDROID && ok && M.tel ? `<p class="waelegir">Abrir directo en: <a data-wa="${t.id}" href="${esc(M.waNormal)}">WhatsApp</a> · <a data-wa="${t.id}" href="${esc(M.waBusiness)}">WhatsApp Business</a></p>` : ''}
    ${hecho ? `<p class="okmsg">✓ ${esc(U.ultimoTxt || 'Listo.')}</p>` : ''}
    ${nota ? `<p class="nota">${esc(nota)}</p>` : ''}
    ${U.ver === t.id && e ? `<pre class="prev">${esc(M.asunto + '\n\n' + M.cuerpo)}</pre>` : ''}
