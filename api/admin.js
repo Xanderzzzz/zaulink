@@ -1,0 +1,68 @@
+// Panel de administrador: crear docentes, licencias, contraseñas.
+import { adminClient, responder, leerCuerpo, usuarioActual, correoValido } from './_lib.js';
+
+const fecha = s => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null);
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') return responder(res, 405, { error: 'Método no permitido' });
+  try {
+    const admin = adminClient();
+    const { perfil } = await usuarioActual(req, admin);
+    if (perfil.rol !== 'admin') return responder(res, 403, { error: 'Solo el administrador puede hacer esto' });
+    const b = await leerCuerpo(req);
+
+    if (b.accion === 'listar') {
+      const { data: perfiles, error } = await admin.from('perfiles')
+        .select('id,email,nombre,institucion,rol,activo,licencia_hasta,plan,notas_admin,creado').order('creado', { ascending: false });
+      if (error) throw error;
+      const hace30 = new Date(Date.now() - 30 * 864e5).toISOString();
+      const filas = await Promise.all(perfiles.map(async p => {
+        const [{ count: est }, { count: com }] = await Promise.all([
+          admin.from('estudiantes').select('id', { count: 'exact', head: true }).eq('docente_id', p.id),
+          admin.from('comunicados').select('id', { count: 'exact', head: true }).eq('docente_id', p.id).gte('creado', hace30),
+        ]);
+        return { ...p, estudiantes: est || 0, comunicados30: com || 0 };
+      }));
+      return responder(res, 200, { ok: true, docentes: filas });
+    }
+
+    if (b.accion === 'crear') {
+      const email = String(b.email || '').trim().toLowerCase();
+      const password = String(b.password || '');
+      if (!correoValido(email)) return responder(res, 400, { error: 'Correo no válido' });
+      if (password.length < 8) return responder(res, 400, { error: 'La contraseña debe tener al menos 8 caracteres' });
+      const { data, error } = await admin.auth.admin.createUser({
+        email, password, email_confirm: true,
+        user_metadata: { nombre: String(b.nombre || '').slice(0, 120), licencia_hasta: fecha(b.licencia_hasta) || '' },
+      });
+      if (error) return responder(res, 400, { error: error.message.includes('already') ? 'Ya existe un usuario con ese correo' : error.message });
+      if (b.plan) await admin.from('perfiles').update({ plan: String(b.plan).slice(0, 40) }).eq('id', data.user.id);
+      return responder(res, 200, { ok: true, id: data.user.id });
+    }
+
+    if (b.accion === 'actualizar') {
+      if (!b.id) return responder(res, 400, { error: 'Falta el docente' });
+      const cambios = {};
+      if ('activo' in b) cambios.activo = !!b.activo;
+      if ('licencia_hasta' in b) cambios.licencia_hasta = fecha(b.licencia_hasta);
+      if ('plan' in b) cambios.plan = String(b.plan || '').slice(0, 40);
+      if ('notas_admin' in b) cambios.notas_admin = String(b.notas_admin || '').slice(0, 1000);
+      const { error } = await admin.from('perfiles').update(cambios).eq('id', b.id);
+      if (error) throw error;
+      return responder(res, 200, { ok: true });
+    }
+
+    if (b.accion === 'clave') {
+      const password = String(b.password || '');
+      if (!b.id || password.length < 8) return responder(res, 400, { error: 'La contraseña debe tener al menos 8 caracteres' });
+      const { error } = await admin.auth.admin.updateUserById(b.id, { password });
+      if (error) throw error;
+      return responder(res, 200, { ok: true });
+    }
+
+    responder(res, 400, { error: 'Acción desconocida' });
+  } catch (err) {
+    console.error(err);
+    responder(res, err.status || 500, { error: err.message || 'Error del servidor' });
+  }
+}

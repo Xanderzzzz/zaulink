@@ -1,0 +1,11 @@
+{
+  "name": "zaulink",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ZauLink - seguimiento académico y comunicación con representantes",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@supabase/supabase-js": "2.119.2"
+  }
+}

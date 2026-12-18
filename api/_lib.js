@@ -1,0 +1,47 @@
+// Utilidades compartidas por las funciones del servidor (no es un endpoint).
+import { createClient } from '@supabase/supabase-js';
+
+export const env = (k, def = '') => (process.env[k] ?? def).toString().trim();
+
+export function adminClient() {
+  const url = env('SUPABASE_URL');
+  const key = env('SUPABASE_SERVICE_ROLE_KEY');
+  if (!url || !key) throw new Error('Faltan SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en Vercel');
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+export function responder(res, status, data) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(JSON.stringify(data));
+}
+
+export async function leerCuerpo(req) {
+  if (req.body && typeof req.body === 'object') return req.body;
+  if (typeof req.body === 'string') { try { return JSON.parse(req.body); } catch { return {}; } }
+  const partes = [];
+  for await (const p of req) partes.push(p);
+  try { return JSON.parse(Buffer.concat(partes).toString('utf8') || '{}'); } catch { return {}; }
+}
+
+// Devuelve { user, perfil } del docente que hace la petición, o lanza error.
+export async function usuarioActual(req, admin) {
+  const h = req.headers.authorization || req.headers.Authorization || '';
+  const token = h.startsWith('Bearer ') ? h.slice(7) : '';
+  if (!token) throw Object.assign(new Error('Inicia sesión de nuevo'), { status: 401 });
+  const { data, error } = await admin.auth.getUser(token);
+  if (error || !data?.user) throw Object.assign(new Error('Sesión vencida, vuelve a iniciar sesión'), { status: 401 });
+  const { data: perfil, error: e2 } = await admin.from('perfiles').select('*').eq('id', data.user.id).single();
+  if (e2 || !perfil) throw Object.assign(new Error('Perfil no encontrado'), { status: 403 });
+  return { user: data.user, perfil };
+}
+
+export function licenciaVigente(perfil) {
+  if (!perfil.activo) return false;
+  if (!perfil.licencia_hasta) return true;
+  const hoy = new Date().toISOString().slice(0, 10);
+  return perfil.licencia_hasta >= hoy;
+}
+
+export const correoValido = s => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(String(s || '').trim());

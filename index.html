@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ZauLink · Seguimiento académico y comunicación con representantes</title>
+<meta name="description" content="ZauLink: envía comunicados, convocatorias y notificaciones a los representantes de tus estudiantes por correo y WhatsApp con un solo toque.">
+<meta name="theme-color" content="#b8f5d0">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header id="cab" hidden>
+ <div class="top">
+  <div><div class="marca">Zau<span>Link</span></div><span class="quien" id="quien"></span></div>
+  <nav id="nav"></nav>
+ </div>
+</header>
+<main id="app"><div class="cargando">Cargando ZauLink…</div></main>
+<div id="toast" role="status"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

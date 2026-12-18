@@ -1,0 +1,75 @@
+// Envía un comunicado por correo desde el servidor (Resend) y lo registra.
+import { adminClient, env, responder, leerCuerpo, usuarioActual, licenciaVigente, correoValido } from './_lib.js';
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') return responder(res, 405, { error: 'Método no permitido' });
+  try {
+    const admin = adminClient();
+    const { user, perfil } = await usuarioActual(req, admin);
+    if (!licenciaVigente(perfil)) return responder(res, 403, { error: 'Tu licencia no está activa. Comunícate con el administrador.' });
+
+    const b = await leerCuerpo(req);
+    const asunto = String(b.asunto || '').slice(0, 300).replace(/[\r\n]+/g, ' ').trim();
+    const cuerpo = String(b.cuerpo || '').slice(0, 20000).trim();
+    if (!b.estudiante_id || !asunto || !cuerpo) return responder(res, 400, { error: 'Faltan datos del comunicado' });
+
+    const { data: est, error: e1 } = await admin.from('estudiantes')
+      .select('id, nombre, correo, curso_id').eq('id', b.estudiante_id).eq('docente_id', user.id).single();
+    if (e1 || !est) return responder(res, 404, { error: 'Estudiante no encontrado' });
+    const destino = String(est.correo || '').trim();
+    if (!correoValido(destino)) return responder(res, 400, { error: 'El representante no tiene un correo válido' });
+
+    let tipo = null;
+    if (b.tipo_id) {
+      const { data } = await admin.from('tipos_comunicado').select('id, nombre').eq('id', b.tipo_id).eq('docente_id', user.id).single();
+      tipo = data || null;
+    }
+
+    // Evita envíos repetidos por doble toque (mismo mensaje en los últimos 10 minutos)
+    const hace10 = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const { data: rep } = await admin.from('comunicados').select('id')
+      .eq('docente_id', user.id).eq('estudiante_id', est.id).eq('canal', 'correo')
+      .eq('asunto', asunto).eq('cuerpo', cuerpo).gte('creado', hace10).limit(1);
+    if (rep && rep.length) return responder(res, 200, { ok: true, repetido: true, destino });
+
+    // Límite diario por docente (protege tu cuota de correos)
+    const limite = parseInt(env('LIMITE_DIARIO', '80'), 10) || 80;
+    const inicioDia = new Date(); inicioDia.setUTCHours(5, 0, 0, 0); // medianoche en Ecuador (UTC-5)
+    if (inicioDia > new Date()) inicioDia.setUTCDate(inicioDia.getUTCDate() - 1);
+    const { count: hoy } = await admin.from('comunicados').select('id', { count: 'exact', head: true })
+      .eq('docente_id', user.id).eq('canal', 'correo').gte('creado', inicioDia.toISOString());
+    if ((hoy || 0) >= limite) return responder(res, 429, { error: `Llegaste al límite de ${limite} correos por día. Puedes seguir usando WhatsApp.` });
+
+    const remitente = env('CORREO_REMITENTE', 'avisos@zaulink.com');
+    const nombre = (perfil.nombre || 'Docente').replace(/[<>"\r\n]/g, '').slice(0, 80);
+    const envio = {
+      from: `${nombre} <${remitente}>`,
+      to: [destino],
+      subject: asunto,
+      text: cuerpo + `\n\n--\nPara responder, use la opción «Responder» de su correo.`,
+    };
+    if (correoValido(perfil.correo_respuesta)) envio.reply_to = perfil.correo_respuesta.trim();
+
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env('RESEND_API_KEY')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(envio),
+    });
+    const rj = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      console.error('Resend', r.status, rj);
+      return responder(res, 502, { error: 'No se pudo enviar el correo: ' + (rj.message || r.status) });
+    }
+
+    await admin.from('comunicados').insert({
+      docente_id: user.id, estudiante_id: est.id, curso_id: est.curso_id,
+      tipo_id: tipo?.id || null, tipo_nombre: tipo?.nombre || '',
+      asunto, cuerpo, canal: 'correo', destino, estado: 'enviado',
+    });
+
+    responder(res, 200, { ok: true, destino });
+  } catch (err) {
+    console.error(err);
+    responder(res, err.status || 500, { error: err.message || 'Error del servidor' });
+  }
+}
