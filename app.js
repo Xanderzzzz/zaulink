@@ -28,6 +28,9 @@ const ANDROID = /Android/i.test(navigator.userAgent) || navigator.userAgentData?
 // En Android, un enlace «intent» sin paquete hace que el sistema muestre «Abrir con» si hay dos WhatsApp.
 const waIntent = (tel, texto, paquete) => `intent://send?phone=${tel}&text=${encodeURIComponent(texto)}#Intent;scheme=whatsapp;${paquete ? 'package=' + paquete + ';' : ''}S.browser_fallback_url=${encodeURIComponent(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`)};end`;
 
+// Variante B: pide a Android abrir el enlace wa.me como lo hace Google Sheets (acción VIEW).
+const waVista = (tel, texto) => `intent://wa.me/${tel}?text=${encodeURIComponent(texto)}#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${encodeURIComponent(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`)};end`;
+
 // ---------- lectura de Excel ----------
 const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
 const cargarXLSX = () => window.XLSX ? Promise.resolve() : new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = XLSX_URL; sc.onload = ok; sc.onerror = () => mal(new Error('No se pudo cargar el lector de Excel. Revisa tu internet.')); document.head.appendChild(sc); });
@@ -226,10 +229,10 @@ function fila(t, e) {
    ${campos ? `<div class="flds">${campos}</div>` : ''}
    <div class="acciones">
     <button class="pri" data-send="${t.id}" ${ok && M.correo && !enviando ? '' : 'disabled'}>${enviando ? 'Enviando…' : 'Enviar correo'}</button>
-    <a class="btn wa" data-wa="${t.id}" href="${esc(ok && M.wa || '#')}" target="_blank" rel="noopener" aria-disabled="${!(ok && M.wa)}">WhatsApp</a>
+    <a class="btn wa" data-wa="${t.id}" href="${esc(ok && M.wa || '#')}" ${ANDROID ? '' : 'target="_blank" rel="noopener"'} aria-disabled="${!(ok && M.wa)}">WhatsApp</a>
     <button class="sm" data-ver="${t.id}">${U.ver === t.id ? 'Ocultar mensaje' : 'Ver mensaje'}</button>
    </div>
-   ${ANDROID && ok && M.tel && navigator.share ? `<p class="waotra">¿No aparece tu otro WhatsApp? <button class="enlace" data-wacomp="${t.id}">Compartir con otra app</button></p>` : ''}
+   ${ANDROID && ok && M.tel ? `<p class="waotra">¿No te preguntó cuál WhatsApp? <a class="enlace" data-wa="${t.id}" href="${esc(waVista(M.tel, M.cuerpo))}">Probar forma B</a>${navigator.share ? ` · <button class="enlace" data-wacomp="${t.id}">Compartir</button>` : ''}</p>` : ''}
    ${hecho ? `<p class="okmsg">✓ ${esc(U.ultimoTxt || 'Listo.')}</p>` : ''}
    ${nota ? `<p class="nota">${esc(nota)}</p>` : ''}
    ${U.ver === t.id && e ? `<pre class="prev">${esc(M.asunto + '\n\n' + M.cuerpo)}</pre>` : ''}
