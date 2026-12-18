@@ -23,6 +23,35 @@ const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('o
 const correoOk = s => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(String(s || '').trim());
 const genClave = () => { const a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; const r = crypto.getRandomValues(new Uint32Array(10)); r.forEach(n => s += a[n % a.length]); return s; };
 
+// ---------- lectura de Excel ----------
+const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+const cargarXLSX = () => window.XLSX ? Promise.resolve() : new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = XLSX_URL; sc.onload = ok; sc.onerror = () => mal(new Error('No se pudo cargar el lector de Excel. Revisa tu internet.')); document.head.appendChild(sc); });
+const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+// Reconoce las columnas por su encabezado (en cualquier orden); si no hay encabezados usa Estudiante, Representante, Correo, Teléfono.
+function leerNomina(filas) {
+  let h = -1, map = null;
+  for (let i = 0; i < Math.min(filas.length, 15); i++) {
+    const m = {};
+    (filas[i] || []).forEach((c, j) => {
+      const t = norm(c); if (!t) return;
+      if (m.tel == null && (/telefono|telf|whatsapp|movil/.test(t) || /^(numero de )?celular( del representante)?$/.test(t))) m.tel = j;
+      else if (m.correo == null && /correo|e-?mail/.test(t)) m.correo = j;
+      else if (m.est == null && /estudiante|alumno/.test(t)) m.est = j;
+      else if (m.rep == null && /representante|padre|madre|apoderado/.test(t)) m.rep = j;
+    });
+    if (m.est != null) { h = i; map = m; break; }
+  }
+  if (!map) map = { est: 0, rep: 1, correo: 2, tel: 3 };
+  const out = [];
+  for (let i = h + 1; i < filas.length; i++) {
+    const f = filas[i] || [], g = k => map[k] == null ? '' : String(f[map[k]] ?? '').trim();
+    const nombre = g('est').replace(/\s+/g, ' ').toUpperCase();
+    if (nombre.length < 3 || nombre === 'APELLIDO APELLIDO NOMBRE NOMBRE' || /^estudiante$/i.test(nombre)) continue;
+    out.push({ nombre, representante: g('rep'), correo: g('correo'), telefono: g('tel') });
+  }
+  return { estudiantes: out, detectado: h >= 0 };
+}
+
 // ---------- estado ----------
 let sb = null, sesion = null;
 const D = { perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [] };
@@ -268,6 +297,33 @@ function vResumen() {
 }
 
 // ---------- CURSOS Y ESTUDIANTES ----------
+// Agrega estudiantes nuevos y actualiza el contacto de los que ya existen en el curso (sin duplicar).
+async function importar(lista) {
+  const actuales = new Map(estDe(U.curEd).map(e => [norm(e.nombre), e]));
+  const nuevos = [], cambios = [], vistos = new Set();
+  for (const x of lista) {
+    const k = norm(x.nombre); if (vistos.has(k)) continue; vistos.add(k);
+    const e = actuales.get(k);
+    if (!e) { nuevos.push({ curso_id: U.curEd, ...x }); continue; }
+    const c = {}; ['representante', 'correo', 'telefono'].forEach(f => { if (x[f] && x[f] !== e[f]) c[f] = x[f]; });
+    if (Object.keys(c).length) cambios.push([e, c]);
+  }
+  if (nuevos.length) { const r = await q(sb.from('estudiantes').insert(nuevos).select()); D.estudiantes.push(...r); }
+  for (const [e, c] of cambios) { await q(sb.from('estudiantes').update(c).eq('id', e.id)); Object.assign(e, c); }
+  toast(`${nuevos.length} estudiante${nuevos.length === 1 ? '' : 's'} nuevo${nuevos.length === 1 ? '' : 's'}` + (cambios.length ? ` · ${cambios.length} actualizado${cambios.length === 1 ? '' : 's'}` : '') + (!nuevos.length && !cambios.length ? ' (ya estaban todos)' : ''));
+}
+function vistaArchivo() {
+  const A = U.archivo; if (!A) return '';
+  const filas = A.hojas[A.hoja] || [], r = leerNomina(filas), ests = r.estudiantes;
+  const cc = ests.filter(e => correoOk(e.correo)).length, ct = ests.filter(e => telefono(e.telefono)).length;
+  return `<div class="panel" style="background:var(--card);border:0">
+   <b>${esc(A.nombre)}</b>
+   ${Object.keys(A.hojas).length > 1 ? `<label>Hoja del archivo<select id="c-hoja">${Object.keys(A.hojas).map(h => `<option ${h === A.hoja ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select></label>` : ''}
+   <p style="margin:0">Encontré <b>${ests.length} estudiantes</b> · ${cc} con correo · ${ct} con teléfono.${r.detectado ? '' : ' No encontré encabezados, así que usé el orden Estudiante, Representante, Correo, Teléfono.'}</p>
+   ${ests.length ? `<p class="sample">${ests.slice(0, 4).map(e => esc(e.nombre)).join(' · ')}${ests.length > 4 ? ' …' : ''}</p>` : ''}
+   <div class="row"><button class="pri" id="c-subir" ${ests.length ? '' : 'disabled'}>Importar a ${esc(curso(U.curEd)?.nombre || 'este curso')}</button><button id="c-cancelar">Cancelar</button></div>
+  </div>`;
+}
 function vCursos() {
   const c = curso(U.curEd), ests = c ? estDe(c.id) : [];
   app.innerHTML = avisoLicencia() + `<div class="two">
@@ -286,7 +342,11 @@ function vCursos() {
    </tbody></table></div>
    <p class="sample">Los cambios en la tabla se guardan solos al salir de cada casilla.</p>
    <button id="c-uno" style="justify-self:start">Agregar un estudiante</button>
-   <h2 style="margin-top:12px">Importar desde Excel o Google Sheets</h2>
+   <h2 style="margin-top:12px">Subir archivo de Excel</h2>
+   <p style="margin:0">Sube tu nómina en Excel (.xlsx, .xls), LibreOffice (.ods) o .csv. ZauLink reconoce las columnas <b>Estudiante, Representante, Correo y Teléfono</b> aunque estén en otro orden, y no duplica a los que ya están. <a href="/plantilla-nomina-zaulink.xlsx" download>Descargar plantilla de Excel</a></p>
+   <input type="file" id="c-archivo" accept=".xlsx,.xls,.ods,.csv">
+   ${vistaArchivo()}
+   <h2 style="margin-top:12px">O copiar y pegar</h2>
    <p style="margin:0">Copia las columnas en este orden: <b>Estudiante · Representante · Correo · Teléfono</b> y pégalas aquí. Una fila por estudiante.</p>
    <textarea id="c-pegar" rows="6" placeholder="PEREZ LOPEZ ANA&#9;María López&#9;maria@correo.com&#9;0991234567"></textarea>
    <button class="pri" id="c-importar" style="justify-self:start">Agregar a la nómina</button>` : '<h2>Crea tu primer curso</h2><p>Escribe el nombre del curso o paralelo a la izquierda (por ejemplo, «1ro Electrónica A») y toca Agregar.</p>'}
@@ -416,18 +476,19 @@ document.addEventListener('click', async ev => {
     D.estudiantes.push(e); vCursos(); const ins = app.querySelector(`tr[data-e="${e.id}"] input`); ins?.focus(); ins?.select(); return;
   }
   if (b.id === 'c-importar') {
-    const filas = [];
-    $('c-pegar').value.split(/\r?\n/).forEach(l => {
-      if (!l.trim()) return;
-      const p = l.split(l.includes('\t') ? '\t' : (l.includes(';') ? ';' : ',')).map(s => s.trim());
-      if (!p[0] || /^estudiante|^nombre del estudiante/i.test(p[0])) return;
-      filas.push({ curso_id: U.curEd, nombre: p[0].toUpperCase(), representante: p[1] || '', correo: p[2] || '', telefono: p[3] || '' });
-    });
-    if (!filas.length) { toast('No encontré filas para importar'); return; }
+    const filas = $('c-pegar').value.split(/\r?\n/).filter(l => l.trim()).map(l => l.split(l.includes('\t') ? '\t' : (l.includes(';') ? ';' : ',')));
+    const r = leerNomina(filas);
+    if (!r.estudiantes.length) { toast('No encontré filas para importar'); return; }
     b.disabled = true;
-    try { const nuevos = await q(sb.from('estudiantes').insert(filas).select()); D.estudiantes.push(...nuevos); toast(nuevos.length + ' estudiantes agregados'); vCursos(); } catch { b.disabled = false; }
+    try { await importar(r.estudiantes); vCursos(); } catch { b.disabled = false; }
     return;
   }
+  if (b.id === 'c-subir') {
+    b.disabled = true;
+    try { await importar(leerNomina(U.archivo.hojas[U.archivo.hoja]).estudiantes); U.archivo = null; vCursos(); } catch { b.disabled = false; }
+    return;
+  }
+  if (b.id === 'c-cancelar') { U.archivo = null; vCursos(); return; }
   if (d.delasig) { await q(sb.from('asignaturas').delete().eq('id', d.delasig)); D.asignaturas = D.asignaturas.filter(a => a.id !== d.delasig); vCursos(); return; }
 
   // Plantillas
@@ -512,6 +573,19 @@ document.addEventListener('change', async ev => {
   if (id === 'p-asig') { U.asig = el.value; vPanel(); return; }
   if (el.dataset.k && el.dataset.t) { exDe(el.dataset.t)[el.dataset.k] = el.value; vPanel(); return; }
   if (id === 'res-curso') { U.resCurso = el.value; vResumen(); return; }
+  if (id === 'c-hoja') { U.archivo.hoja = el.value; vCursos(); return; }
+  if (id === 'c-archivo' && el.files[0]) {
+    const f = el.files[0];
+    try {
+      await cargarXLSX();
+      const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+      const hojas = {}; wb.SheetNames.forEach(n => hojas[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' }));
+      const nc = norm(curso(U.curEd)?.nombre || '');
+      const hoja = wb.SheetNames.find(n => nc && norm(n).includes(nc)) || wb.SheetNames.find(n => { const r = leerNomina(hojas[n]); return r.detectado && r.estudiantes.length; }) || wb.SheetNames.find(n => leerNomina(hojas[n]).estudiantes.length) || wb.SheetNames[0];
+      U.archivo = { nombre: f.name, hojas, hoja }; vCursos();
+    } catch (e) { toast(e.message || 'No pude leer ese archivo'); }
+    return;
+  }
   if (el.dataset.f) {
     const eid = el.closest('tr').dataset.e, campo = el.dataset.f, val = el.value.trim();
     const e = D.estudiantes.find(x => x.id === eid); if (!e || e[campo] === val) return;
