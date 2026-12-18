@@ -49,6 +49,7 @@ function telefono(raw) {
 
 function errorTxt(e) {
   const m = e?.message || String(e);
+  if (/permission denied/i.test(m)) return 'Faltan permisos en la base de datos. Ejecuta el archivo supabase/permisos.sql en Supabase (SQL Editor).';
   if (e?.code === '42501' || /row-level security/i.test(m)) return 'Tu licencia no está activa. Comunícate con el administrador.';
   if (/Failed to execute 'fetch'|Invalid value|ISO-8859/i.test(m)) return 'La configuración de claves en Vercel tiene un error. Revisa SUPABASE_URL y SUPABASE_ANON_KEY.';
   if (/Failed to fetch|NetworkError/i.test(m)) return 'Sin conexión. Revisa tu internet e inténtalo de nuevo.';

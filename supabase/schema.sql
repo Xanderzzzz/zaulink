@@ -380,6 +380,14 @@ do $$ declare u record; begin
   for u in select id from public.perfiles loop perform public.crear_plantillas_base(u.id); end loop;
 end $$;
 
+-- Permisos de acceso a las tablas (los proyectos nuevos de Supabase no los dan solos).
+-- La seguridad por fila (RLS) sigue decidiendo qué filas ve cada docente.
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant all on all tables in schema public to service_role;
+alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
+alter default privileges in schema public grant all on tables to service_role;
+
 -- Funciones que puede llamar la aplicación
 revoke all on function public.crear_plantillas_base(uuid) from public, anon, authenticated;
 grant execute on function public.restaurar_plantillas() to authenticated;
