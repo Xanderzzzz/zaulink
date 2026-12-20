@@ -122,7 +122,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 20;
+const VERSION = 21;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -438,7 +438,7 @@ function vPerfil() {
    ${modulo('calificaciones') ? `<h2 style="margin-top:8px">Calificaciones</h2>
    <div class="row"><label>Nota mínima (bajo esta nota hay riesgo)<input id="pf-umbral" type="number" min="1" max="10" step="0.01" value="${esc(p.umbral ?? 7)}"></label>
    <label>Peso de la evaluación formativa (%)<input id="pf-peso_formativa" type="number" min="0" max="100" step="1" value="${esc(p.peso_formativa ?? 70)}"></label></div>
-   <label class="check"><input type="checkbox" id="pf-alerta_auto" ${p.alerta_auto !== false ? 'checked' : ''}> Enviar automáticamente el aviso de bajo rendimiento por correo al representante</label>
+   <label class="check"><input type="checkbox" id="pf-alerta_auto" ${p.alerta_auto !== false ? 'checked' : ''}> Aviso automático de bajo rendimiento: el correo sale solo y el WhatsApp queda listo para enviar con un toque</label>
    <label>Notas mínimas registradas en el trimestre antes del aviso automático<input id="pf-alerta_min_notas" type="number" min="1" max="20" step="1" value="${esc(p.alerta_min_notas ?? 2)}"></label>
    <p class="sample">La sumativa vale el resto (${esc(100 - Number(p.peso_formativa ?? 70))} %). El aviso automático se envía una sola vez por asignatura y trimestre; luego puedes reenviarlo desde Calificaciones.</p>` : ''}
    <button class="pri" style="justify-self:start">Guardar perfil</button>
@@ -581,6 +581,22 @@ async function alertaWa(e, asigId, t) {
   setTimeout(() => U.tab === 'notas' && vNotas(), 0);
 }
 
+// Avisos listos para WhatsApp: WhatsApp exige que el docente toque «Enviar», así que se ofrecen uno tras otro en una barra
+const colaWa = [];
+function encolarWa(e, a, t) {
+  if (!telefono(e.telefono) || colaWa.some(x => x.estId === e.id && x.a === a && x.t === t)) return;
+  colaWa.push({ estId: e.id, a, t }); pintarColaWa();
+}
+function pintarColaWa() {
+  let bar = $('cola-wa');
+  while (colaWa.length && !estudiante(colaWa[0].estId)) colaWa.shift();
+  if (!colaWa.length || !sesion) { bar?.remove(); return; }
+  if (!bar) { document.body.insertAdjacentHTML('beforeend', '<div id="cola-wa" class="noprint" role="region" aria-label="Avisos por WhatsApp"></div>'); bar = $('cola-wa'); }
+  const x = colaWa[0], e = estudiante(x.estId), M = mensajeAlerta(e, x.a, x.t);
+  bar.innerHTML = `<div class="cola-txt"><b>Aviso de bajo rendimiento listo para WhatsApp${colaWa.length > 1 ? ` · ${colaWa.length} pendientes` : ''}</b><small>${esc(e.nombre)} · ${esc(asignatura(x.a)?.nombre || '')} · promedio ${f2(M.r?.p)} · ${esc(e.representante || 'representante')}</small></div>
+   <div class="acciones"><a class="btn wa" data-colawa="1" href="${esc(M.wa)}" target="_blank" rel="noopener">Enviar por WhatsApp</a><button class="sm" data-colaomitir="1">Omitir</button></div>`;
+}
+
 // Aviso automático: cuando el promedio del trimestre baja de la nota mínima (una vez por asignatura y trimestre)
 const enCurso = new Set();
 function programarAlerta(estId, a, t) {
@@ -591,9 +607,15 @@ function programarAlerta(estId, a, t) {
     const e = estudiante(estId); if (!e) return;
     const r = promTri(e.curso_id, a, t, estId);
     if (!r || r.p >= umbral() || r.n < Math.max(1, Number(D.perfil.alerta_min_notas || 1))) return;
-    if (alertaDe(estId, a, t) || enCurso.has(k) || !correoOk(e.correo)) return;
+    if (alertaDe(estId, a, t) || enCurso.has(k)) return;
+    const conCorreo = correoOk(e.correo), conTel = !!telefono(e.telefono);
+    if (!conCorreo && !conTel) return;
     enCurso.add(k);
-    try { await enviarAlerta(e, a, t, true); if (U.tab === 'notas') pintarRiesgo(); } catch (err) { toast('No se pudo enviar el aviso automático: ' + errorTxt(err)); }
+    try {
+      if (conCorreo) await enviarAlerta(e, a, t, true);   // el correo sale solo
+      if (conTel) encolarWa(e, a, t);                      // WhatsApp queda listo a un toque
+      if (U.tab === 'notas') pintarRiesgo();
+    } catch (err) { toast('No se pudo enviar el aviso automático: ' + errorTxt(err)); if (conTel) encolarWa(e, a, t); }
     finally { enCurso.delete(k); }
   }, 2500);
 }
@@ -1007,7 +1029,7 @@ document.addEventListener('click', async ev => {
   const d = b.dataset;
   const armados = ['c-borrar', 't-borrar', 't-reset', 'fmt-base'];
   if (U.armado && !armados.includes(b.id) && !d.dele && !d.delact && !d.delasig) U.armado = '';
-  if (b.id === 'salir') { await sb?.auth.signOut(); Object.assign(U, { estId: null, ex: {}, enviados: {}, ultimo: null, admin: null, tab: 'panel' }); vLogin(); return; }
+  if (b.id === 'salir') { await sb?.auth.signOut(); Object.assign(U, { estId: null, ex: {}, enviados: {}, ultimo: null, admin: null, tab: 'panel' }); colaWa.length = 0; pintarColaWa(); vLogin(); return; }
   if (b.id === 'reintentar') { cargarTodo(); return; }
   if (d.tab) { U.tab = d.tab; U.claveNueva = null; if (d.tab === 'admin') U.admin = null; render(); scrollTo(0, 0); return; }
 
@@ -1034,6 +1056,8 @@ document.addEventListener('click', async ev => {
   if (d.alerta) { const [eid, aid, t] = d.alerta.split('|'); b.disabled = true; try { await enviarAlerta(estudiante(eid), aid, Number(t), false); } catch (err) { toast(errorTxt(err)); } pintarRiesgo(); return; }
   if (d.alertawa) { if (b.getAttribute('aria-disabled') === 'true') { ev.preventDefault(); return; } const [eid, aid, t] = d.alertawa.split('|'); alertaWa(estudiante(eid), aid, Number(t)); return; }
   if (d.informe) { abrirInforme(d.informe); return; }
+  if (d.colawa) { const x = colaWa.shift(); if (x) alertaWa(estudiante(x.estId), x.a, x.t); setTimeout(pintarColaWa, 0); return; }
+  if (d.colaomitir) { colaWa.shift(); pintarColaWa(); return; }
 
   // Formato del informe
   if (d.pltab) { U.plTab = d.pltab; vPlantillas(); scrollTo(0, 0); return; }
