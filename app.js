@@ -159,7 +159,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 35;
+const VERSION = 36;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -633,12 +633,13 @@ async function vAdmin() {
   </form>
   <div class="panel"><h2>Docentes (${U.admin.length})</h2>
    <p style="margin:0">${U.admin.filter(vig).length} con licencia vigente · ${U.admin.reduce((s, d) => s + d.comunicados30, 0)} comunicados en los últimos 30 días.</p>
-   <div class="scroll"><table class="stack"><thead><tr><th>Docente</th><th>Estado</th><th>Licencia hasta</th><th>Activo</th><th>Plan</th><th>Estudiantes</th><th>Comunicados 30 días</th><th></th></tr></thead><tbody>
+   <div class="scroll"><table class="stack"><thead><tr><th>Docente</th><th>Estado</th><th>Licencia hasta</th><th>Activo</th><th>Plan</th><th>Formatos</th><th>Estudiantes</th><th>Comunicados 30 días</th><th></th></tr></thead><tbody>
    ${U.admin.map(d => `<tr data-doc="${d.id}"><td><b>${esc(d.nombre || '(sin nombre)')}</b><br><small>${esc(d.email)}${d.rol === 'admin' ? ' · admin' : ''}</small></td>
     <td><span class="estado ${vig(d) ? 'si' : 'no'}">${vig(d) ? 'Vigente' : 'Inactiva'}</span></td>
     <td><input type="date" data-adm="licencia_hasta" value="${esc(d.licencia_hasta || '')}" aria-label="Licencia hasta"></td>
     <td><input type="checkbox" data-adm="activo" ${d.activo ? 'checked' : ''} aria-label="Activo"></td>
     <td>${d.rol === 'admin' ? '<small>todo incluido</small>' : `<select data-adm="plan" aria-label="Plan"><option value="basico" ${d.plan !== 'pro' ? 'selected' : ''}>Básico</option><option value="pro" ${d.plan === 'pro' ? 'selected' : ''}>Pro</option></select>`}</td>
+    <td>${d.rol === 'admin' ? '<small>todos</small>' : `<label class="check" style="font-weight:500;white-space:nowrap"><input type="checkbox" data-adm="mod_cpp" ${(d.modulos || []).includes('cpp') ? 'checked' : ''}> U.E. Consejo Provincial</label>`}</td>
     <td class="n">${d.estudiantes}</td><td class="n">${d.comunicados30}</td>
     <td><button class="sm" data-clave="${d.id}">Nueva contraseña</button></td></tr>`).join('')}
    </tbody></table></div>
@@ -806,9 +807,9 @@ function vBloqueado(m) {
 
 // ---------- FORMATO PROPIO (PRUEBA): U.E. CONSEJO PROVINCIAL DE PICHINCHA ----------
 // Hoja de reporte del docente de asignatura al docente tutor. Se ve en Plantillas solo para
-// administradores y docentes cuya institución (Mi perfil) dice «Consejo Provincial».
+// administradores y para los docentes a quienes el administrador se lo habilita (pestaña Docentes).
 const CPP_ARCHIVO = '/formatos/cpp-reporte-tutor.docx';
-const verCPP = () => esAdmin() || /consejo\s+provincial/i.test(D.perfil?.institucion || '');
+const verCPP = () => esAdmin() || (D.perfil?.modulos || []).includes('cpp');
 const CPP_MOTIVOS = [['m_tareas', 'Incumplimiento de tareas'], ['m_rendimiento', 'Bajo rendimiento'], ['m_disciplina', 'Situación disciplinaria'],
   ['m_inasistencia', 'Inasistencia a clases'], ['m_abandono', 'Abandono de la clase'], ['m_refuerzo', 'Inasistencia y/o incumplimiento de refuerzo académico']];
 const CPP_ACCIONES = ['Diálogo con el estudiante', 'Llamado de atención verbal', 'Cambio de puesto en el aula', 'Registro en el anecdotario', 'Refuerzo académico en clase', 'Citación al representante'];
@@ -1881,7 +1882,7 @@ document.addEventListener('change', async ev => {
     const did = el.closest('tr').dataset.doc, doc = U.admin.find(x => x.id === did);
     let campo = el.dataset.adm, val = el.type === 'checkbox' ? el.checked : (el.value || null);
     if (campo.startsWith('mod_')) { const m = campo.slice(4); val = [...new Set([...(doc.modulos || []).filter(x => x !== m), ...(el.checked ? [m] : [])])]; campo = 'modulos'; }
-    try { await api('/api/admin', { accion: 'actualizar', id: did, [campo]: val }); Object.assign(doc, { [campo]: val }); toast(campo === 'plan' ? 'Plan cambiado a ' + (NOMBRE_PLAN[val] || val) : 'Guardado'); vAdmin(); } catch (e) { toast(e.message); }
+    try { await api('/api/admin', { accion: 'actualizar', id: did, [campo]: val }); Object.assign(doc, { [campo]: val }); if (campo === 'plan') doc.modulos = (doc.modulos || []).filter(x => x === 'cpp'); toast(campo === 'plan' ? 'Plan cambiado a ' + (NOMBRE_PLAN[val] || val) : 'Guardado'); vAdmin(); } catch (e) { toast(e.message); }
   }
 });
 

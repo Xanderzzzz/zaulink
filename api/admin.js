@@ -1,7 +1,9 @@
 // Panel de administrador: crear docentes, licencias, contraseñas.
 import { adminClient, responder, leerCuerpo, usuarioActual, correoValido } from './_lib.js';
 
-const MODULOS = ['calificaciones'];
+const MODULOS = ['calificaciones', 'cpp'];
+// Formatos propios de una institución que el administrador habilita por docente (se conservan al cambiar de plan)
+const FORMATOS = ['cpp'];
 const PLANES = ['basico', 'pro'];
 const fecha = s => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null);
 
@@ -49,7 +51,12 @@ export default async function handler(req, res) {
       const cambios = {};
       if ('activo' in b) cambios.activo = !!b.activo;
       if ('licencia_hasta' in b) cambios.licencia_hasta = fecha(b.licencia_hasta);
-      if ('plan' in b) { if (!PLANES.includes(b.plan)) return responder(res, 400, { error: 'Plan no válido' }); cambios.plan = b.plan; cambios.modulos = []; }
+      if ('plan' in b) {
+        if (!PLANES.includes(b.plan)) return responder(res, 400, { error: 'Plan no válido' });
+        cambios.plan = b.plan;
+        const { data: actual } = await admin.from('perfiles').select('modulos').eq('id', b.id).single();
+        cambios.modulos = (actual?.modulos || []).filter(m => FORMATOS.includes(m));
+      }
       if ('notas_admin' in b) cambios.notas_admin = String(b.notas_admin || '').slice(0, 1000);
       if ('modulos' in b) cambios.modulos = (Array.isArray(b.modulos) ? b.modulos : []).filter(m => MODULOS.includes(m));
       const { error } = await admin.from('perfiles').update(cambios).eq('id', b.id);
