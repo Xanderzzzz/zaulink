@@ -180,3 +180,15 @@ table.mini td:first-child{width:70px}table.mini td:nth-child(2){width:80px}
 
 .solo-movil{font-weight:600}
 @media(min-width:1050px){.solo-movil{display:none}}
+
+/* Nómina */
+.nuevo-est{background:var(--card);border-radius:12px;padding:14px;display:grid;gap:10px}
+.campos4{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+.ok-fila{color:var(--ok);font-size:13px;font-weight:600;margin-inline-start:8px;white-space:nowrap}
+tr.recien td{background:light-dark(#eafbf1,#10261b)}
+@media(max-width:600px){
+ .nomina tr{border-bottom:1px solid var(--line);padding:12px 0;gap:6px}
+ .nomina td{padding-inline-start:0}
+ .nomina td::before{float:none;display:block;width:auto;margin:0 0 2px;font-weight:600;color:var(--ink)}
+ .nomina td:last-child::before{display:none}
+}

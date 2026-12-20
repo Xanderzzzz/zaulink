@@ -50,7 +50,7 @@ Seguimiento académico y comunicación con representantes. Cada docente entra co
 1. Entra a `https://zaulink.com` con tu usuario.
 2. En **Mi perfil**, completa tu nombre, firma, institución y lugar.
 3. En **Cursos y estudiantes**, crea un curso, agrega una asignatura y pon un estudiante de prueba **con tu propio correo y teléfono**.
-4. En **Panel**, envía un comunicado de prueba y confirma que llega.
+4. En **Comunicados**, envía un comunicado de prueba y confirma que llega.
 5. En **Docentes**, crea la cuenta de tu primer cliente.
 
 ---

@@ -104,7 +104,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 15;
+const VERSION = 16;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -359,19 +359,24 @@ function vCursos() {
   <div class="panel">${c ? `
    <div class="row"><label>Nombre del curso / paralelo<input id="c-nombre" value="${esc(c.nombre)}"></label><button id="c-guardar">Guardar nombre</button><button id="c-borrar">${U.armado === 'curso' ? '¿Seguro? Se borra con su nómina' : 'Eliminar curso'}</button></div>
    <h2>Nómina (${ests.length})</h2>
-   <div class="scroll"><table class="stack"><thead><tr><th>Estudiante</th><th>Representante</th><th>Correo</th><th>Teléfono</th><th></th></tr></thead><tbody>
-   ${ests.map(e => `<tr data-e="${e.id}"><td><input data-f="nombre" value="${esc(e.nombre)}" aria-label="Estudiante"></td><td><input data-f="representante" value="${esc(e.representante)}" aria-label="Representante"></td><td><input data-f="correo" type="email" value="${esc(e.correo)}" aria-label="Correo"></td><td><input data-f="telefono" value="${esc(e.telefono)}" aria-label="Teléfono"></td><td><button class="sm" data-dele="${e.id}">${U.armado === 'e' + e.id ? '¿Seguro?' : 'Quitar'}</button></td></tr>`).join('')}
+   <form id="f-est" class="nuevo-est">
+    <b>Agregar estudiante</b>
+    <div class="campos4">
+     <label>Estudiante<input id="ne-nombre" required placeholder="APELLIDOS Y NOMBRES" autocomplete="off"></label>
+     <label>Representante<input id="ne-rep" placeholder="Nombre del representante" autocomplete="off"></label>
+     <label>Correo<input id="ne-correo" type="email" placeholder="correo@ejemplo.com" autocomplete="off"></label>
+     <label>Teléfono<input id="ne-tel" inputmode="tel" placeholder="0991234567" autocomplete="off"></label>
+    </div>
+    <button class="pri" style="justify-self:start">Guardar estudiante</button>
+   </form>
+   ${ests.length ? `<div class="scroll"><table class="stack nomina"><thead><tr><th>Estudiante</th><th>Representante</th><th>Correo</th><th>Teléfono</th><th></th></tr></thead><tbody>
+   ${ests.map((e, n) => `<tr data-e="${e.id}"><td data-l="${n + 1}. Estudiante"><input data-f="nombre" value="${esc(e.nombre)}" placeholder="Estudiante" aria-label="Estudiante"></td><td data-l="Representante"><input data-f="representante" value="${esc(e.representante)}" placeholder="Representante" aria-label="Representante"></td><td data-l="Correo"><input data-f="correo" type="email" value="${esc(e.correo)}" placeholder="Correo" aria-label="Correo"></td><td data-l="Teléfono"><input data-f="telefono" inputmode="tel" value="${esc(e.telefono)}" placeholder="Teléfono" aria-label="Teléfono"></td><td data-l=""><button class="sm" data-dele="${e.id}">${U.armado === 'e' + e.id ? '¿Seguro?' : 'Quitar'}</button><span class="ok-fila" data-ok="${e.id}"></span></td></tr>`).join('')}
    </tbody></table></div>
-   <p class="sample">Los cambios en la tabla se guardan solos al salir de cada casilla.</p>
-   <button id="c-uno" style="justify-self:start">Agregar un estudiante</button>
+   <p class="sample">Para corregir un dato, cámbialo en la tabla: se guarda al salir de la casilla y verás «✓ Guardado».</p>` : '<p class="vacio">Este curso aún no tiene estudiantes. Agrégalos arriba o sube tu archivo de Excel.</p>'}
    <h2 style="margin-top:12px">Subir archivo de Excel</h2>
    <p style="margin:0">Sube tu nómina en Excel (.xlsx, .xls), LibreOffice (.ods) o .csv. ZauLink reconoce las columnas <b>Estudiante, Representante, Correo y Teléfono</b> aunque estén en otro orden, y no duplica a los que ya están. <a href="/plantilla-nomina-zaulink.xlsx" download>Descargar plantilla de Excel</a></p>
    <input type="file" id="c-archivo" accept=".xlsx,.xls,.ods,.csv">
-   ${vistaArchivo()}
-   <h2 style="margin-top:12px">O copiar y pegar</h2>
-   <p style="margin:0">Copia las columnas en este orden: <b>Estudiante · Representante · Correo · Teléfono</b> y pégalas aquí. Una fila por estudiante.</p>
-   <textarea id="c-pegar" rows="6" placeholder="PEREZ LOPEZ ANA&#9;María López&#9;maria@correo.com&#9;0991234567"></textarea>
-   <button class="pri" id="c-importar" style="justify-self:start">Agregar a la nómina</button>` : '<h2>Crea tu primer curso</h2><p>Escribe el nombre del curso o paralelo a la izquierda (por ejemplo, «1ro Electrónica A») y toca Agregar.</p>'}
+   ${vistaArchivo()}` : '<h2>Crea tu primer curso</h2><p>Escribe el nombre del curso o paralelo a la izquierda (por ejemplo, «1ro Electrónica A») y toca Agregar.</p>'}
   </div></div>`;
 }
 
@@ -922,18 +927,6 @@ document.addEventListener('click', async ev => {
     await q(sb.from('estudiantes').delete().eq('id', d.dele));
     D.estudiantes = D.estudiantes.filter(e => e.id !== d.dele); if (U.estId === d.dele) U.estId = null; U.armado = ''; vCursos(); return;
   }
-  if (b.id === 'c-uno') {
-    const e = await q(sb.from('estudiantes').insert({ curso_id: U.curEd, nombre: 'NUEVO ESTUDIANTE' }).select().single());
-    D.estudiantes.push(e); vCursos(); const ins = app.querySelector(`tr[data-e="${e.id}"] input`); ins?.focus(); ins?.select(); return;
-  }
-  if (b.id === 'c-importar') {
-    const filas = $('c-pegar').value.split(/\r?\n/).filter(l => l.trim()).map(l => l.split(l.includes('\t') ? '\t' : (l.includes(';') ? ';' : ',')));
-    const r = leerNomina(filas);
-    if (!r.estudiantes.length) { toast('No encontré filas para importar'); return; }
-    b.disabled = true;
-    try { await importar(r.estudiantes); vCursos(); } catch { b.disabled = false; }
-    return;
-  }
   if (b.id === 'c-subir') {
     b.disabled = true;
     try { await importar(leerNomina(U.archivo.hojas[U.archivo.hoja]).estudiantes); U.archivo = null; vCursos(); } catch { b.disabled = false; }
@@ -1001,6 +994,17 @@ document.addEventListener('submit', async ev => {
       const c = await q(sb.from('cursos').insert({ nombre: n, orden: D.cursos.length + 1 }).select().single());
       D.cursos.push(c); U.curEd = c.id; if (!U.cursoId) U.cursoId = c.id; if (!U.resCurso) U.resCurso = c.id; vCursos();
     }
+    if (f.id === 'f-est') {
+      const nombre = $('ne-nombre').value.trim().replace(/\s+/g, ' ').toUpperCase();
+      if (nombre.length < 3) { toast('Escribe los apellidos y nombres del estudiante'); $('ne-nombre').focus(); return; }
+      if (estDe(U.curEd).some(e => norm(e.nombre) === norm(nombre))) { toast('Ese estudiante ya está en este curso'); $('ne-nombre').focus(); return; }
+      const correo = $('ne-correo').value.trim();
+      if (correo && !correoOk(correo)) { toast('Revisa el correo: no parece válido'); $('ne-correo').focus(); return; }
+      const e = await q(sb.from('estudiantes').insert({ curso_id: U.curEd, nombre, representante: $('ne-rep').value.trim(), correo, telefono: $('ne-tel').value.trim() }).select().single());
+      D.estudiantes.push(e); toast('✓ ' + nombre + ' guardado'); vCursos();
+      const ok = app.querySelector(`[data-ok="${e.id}"]`); if (ok) { ok.textContent = '✓ Guardado'; app.querySelector(`tr[data-e="${e.id}"]`)?.classList.add('recien'); }
+      $('ne-nombre')?.focus(); return;
+    }
     if (f.id === 'f-formato') {
       const F = JSON.parse(JSON.stringify(U.fmt));
       F.escala = F.escala.map(x => ({ min: Number(String(x.min).replace(',', '.')), sigla: String(x.sigla || '').trim(), texto: String(x.texto || '').trim() })).filter(x => isFinite(x.min) && (x.sigla || x.texto)).sort((a, b) => b.min - a.min);
@@ -1062,7 +1066,13 @@ document.addEventListener('change', async ev => {
   if (el.dataset.f) {
     const eid = el.closest('tr').dataset.e, campo = el.dataset.f, val = el.value.trim();
     const e = D.estudiantes.find(x => x.id === eid); if (!e || e[campo] === val) return;
-    try { await q(sb.from('estudiantes').update({ [campo]: val }).eq('id', eid)); e[campo] = val; el.style.borderColor = '#1fbf6b'; setTimeout(() => el.style.borderColor = '', 900); } catch { el.value = e[campo]; }
+    const ok = app.querySelector(`[data-ok="${eid}"]`);
+    if (campo === 'correo' && val && !correoOk(val)) { toast('Revisa el correo: no parece válido'); el.value = e[campo]; return; }
+    if (campo === 'nombre' && val.length < 3) { toast('El nombre no puede quedar vacío'); el.value = e[campo]; return; }
+    if (ok) ok.textContent = 'Guardando…';
+    try { await q(sb.from('estudiantes').update({ [campo]: val }).eq('id', eid)); e[campo] = val; el.style.borderColor = '#1fbf6b'; setTimeout(() => el.style.borderColor = '', 900);
+      if (ok) { ok.textContent = '✓ Guardado'; clearTimeout(ok.t); ok.t = setTimeout(() => ok.textContent = '', 3000); } }
+    catch { el.value = e[campo]; if (ok) ok.textContent = ''; }
     return;
   }
   if (el.dataset.adm) {
@@ -1073,6 +1083,7 @@ document.addEventListener('change', async ev => {
 
 document.addEventListener('keydown', ev => {
   const el = ev.target;
+  if (ev.key === 'Enter' && el.dataset?.f && el.closest('table.nomina')) { ev.preventDefault(); el.blur(); return; }
   if (ev.key === 'Enter' && el.classList?.contains('nota')) {
     ev.preventDefault();
     const sig = el.closest('tr')?.nextElementSibling?.querySelector(`input.nota[data-act="${el.dataset.act}"]`);
