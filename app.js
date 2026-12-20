@@ -128,7 +128,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 26;
+const VERSION = 27;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -350,7 +350,7 @@ function vResumen() {
    <div class="grid1" style="margin-top:8px">
     <b class="lbl">Reporte en PDF</b>
     <div class="row"><label style="flex:1 1 130px">Desde<input type="date" id="rep-desde" value="${esc(U.repDesde || '')}"></label><label style="flex:1 1 130px">Hasta<input type="date" id="rep-hasta" value="${esc(U.repHasta || '')}"></label></div>
-    <button class="pri" id="rep-todos">PDF de cada estudiante (uno por página)</button>
+    <button class="pri" id="rep-todos">PDF de cada estudiante (uno por página)${modulo('reportes') ? '' : ' ' + CANDADO}</button>
     <button id="rep-generar">PDF general del curso</button>
     <p class="sample">Deja las fechas vacías para incluir todo. Para un solo estudiante, toca «PDF» en su fila.</p>
    </div></div>
@@ -715,10 +715,11 @@ function programarAlerta(estId, a, t) {
   }, 2500);
 }
 
-const PRO_ITEMS = ['Calificaciones por trimestre, con evaluación formativa y sumativa', 'Plantilla de notas en Excel para descargar y subir', 'Estudiantes en riesgo y aviso de bajo rendimiento al representante (correo y WhatsApp)', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas', 'Crear tus propios tipos de comunicado', 'Más correos por día'];
+const PRO_ITEMS = ['Calificaciones por trimestre, con evaluación formativa y sumativa', 'Plantilla de notas en Excel para descargar y subir', 'Estudiantes en riesgo y aviso de bajo rendimiento al representante (correo y WhatsApp)', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas', 'Crear tus propios tipos de comunicado', 'PDF de novedades de todos los estudiantes de una vez, uno por página', 'Más correos por día'];
 const MOD_INFO = {
   calificaciones: { titulo: 'Calificaciones es parte del Plan Pro' },
   tipos: { titulo: 'Crear nuevos tipos de comunicado es parte del Plan Pro' },
+  reportes: { titulo: 'El PDF de todos los estudiantes es parte del Plan Pro' },
 };
 function vBloqueado(m) {
   const info = MOD_INFO[m], p = D.perfil, c = CONTACTO;
@@ -1154,6 +1155,7 @@ document.addEventListener('click', async ev => {
   if (d.alerta) { const [eid, aid, t] = d.alerta.split('|'); b.disabled = true; try { await enviarAlerta(estudiante(eid), aid, Number(t), false); } catch (err) { toast(errorTxt(err)); } pintarRiesgo(); return; }
   if (d.alertawa) { if (b.getAttribute('aria-disabled') === 'true') { ev.preventDefault(); return; } const [eid, aid, t] = d.alertawa.split('|'); alertaWa(estudiante(eid), aid, Number(t)); return; }
   if (d.informe) { abrirInforme(d.informe); return; }
+  if (b.id === 'rep-todos' && !modulo('reportes')) { U.volverPl = 'resumen'; vBloqueado('reportes'); scrollTo(0, 0); return; }
   if (d.repest || b.id === 'rep-todos') {
     U.repDesde = $('rep-desde')?.value || ''; U.repHasta = $('rep-hasta')?.value || '';
     if (U.repDesde && U.repHasta && U.repDesde > U.repHasta) { toast('La fecha «Desde» debe ser anterior a «Hasta»'); return; }
@@ -1236,7 +1238,7 @@ document.addEventListener('click', async ev => {
   if (d.ted) { U.tipoEd = d.ted; vPlantillas(); return; }
   if (b.id === 't-nuevo' && !modulo('tipos')) { U.volverPl = true; vBloqueado('tipos'); scrollTo(0, 0); return; }
   if (d.verpro) { U.volverPl = false; vBloqueado('calificaciones'); $('app').querySelector('h2').textContent = 'Plan Pro'; scrollTo(0, 0); return; }
-  if (d.volverpl) { U.volverPl = false; vPlantillas(); return; }
+  if (d.volverpl) { const a = U.volverPl; U.volverPl = false; if (a === 'resumen') vResumen(); else vPlantillas(); return; }
   if (b.id === 't-nuevo') {
     const t = await q(sb.from('tipos_comunicado').insert({ nombre: 'Nuevo comunicado', asunto: 'Comunicado - {estudiante} ({curso})', cuerpo: 'Estimado/a {representante}:\n\nReciba un cordial saludo.\n\n\n\nAtentamente,\n{firma}', campos: [], orden: D.tipos.length + 1 }).select().single());
     D.tipos.push(t); U.tipoEd = t.id; vPlantillas(); $('t-nombre').select(); return;
