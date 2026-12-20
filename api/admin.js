@@ -49,7 +49,7 @@ export default async function handler(req, res) {
       const cambios = {};
       if ('activo' in b) cambios.activo = !!b.activo;
       if ('licencia_hasta' in b) cambios.licencia_hasta = fecha(b.licencia_hasta);
-      if ('plan' in b) { if (!PLANES.includes(b.plan)) return responder(res, 400, { error: 'Plan no válido' }); cambios.plan = b.plan; }
+      if ('plan' in b) { if (!PLANES.includes(b.plan)) return responder(res, 400, { error: 'Plan no válido' }); cambios.plan = b.plan; cambios.modulos = []; }
       if ('notas_admin' in b) cambios.notas_admin = String(b.notas_admin || '').slice(0, 1000);
       if ('modulos' in b) cambios.modulos = (Array.isArray(b.modulos) ? b.modulos : []).filter(m => MODULOS.includes(m));
       const { error } = await admin.from('perfiles').update(cambios).eq('id', b.id);

@@ -73,7 +73,7 @@ const alumno = () => D.estudiantes.find(e => e.id === U.estId && e.curso_id === 
 const conteo = (estId, tipoId) => D.coms.filter(c => c.estudiante_id === estId && (!tipoId || c.tipo_id === tipoId)).length;
 const licenciaOk = () => { const p = D.perfil; if (!p || !p.activo) return false; return !p.licencia_hasta || p.licencia_hasta >= iso(new Date()); };
 const esPro = () => D.perfil?.rol === 'admin' || D.perfil?.plan === 'pro';
-const modulo = m => esPro() || (D.perfil?.modulos || []).includes(m);
+const modulo = m => esPro(); // todas las funciones extra dependen del plan
 const NOMBRE_PLAN = { basico: 'Básico', pro: 'Pro' };
 const limiteCorreos = () => esPro() ? (LIMITES?.pro || 80) : (LIMITES?.basico || 25);
 const correosHoy = () => { const h = iso(new Date()); return D.coms.filter(c => c.canal === 'correo' && iso(new Date(c.creado)) === h).length; };
@@ -128,7 +128,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 23;
+const VERSION = 24;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -136,8 +136,18 @@ async function revisarVersion() {
     if (v && v !== VERSION && !document.querySelector('input:focus,textarea:focus')) location.reload();
   } catch {}
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { revisarVersion(); if (sb && sesion) tokenVigente(false).catch(() => {}); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { revisarVersion(); if (sb && sesion) { tokenVigente(false).catch(() => {}); refrescarPerfil(); } } });
 setInterval(revisarVersion, 10 * 60 * 1000);
+
+// Si el administrador cambia el plan o la licencia, se aplica al volver a la app
+async function refrescarPerfil() {
+  if (!D.perfil) return;
+  const { data } = await sb.from('perfiles').select('*').eq('id', D.perfil.id).single();
+  if (!data) return;
+  const cambio = ['plan', 'activo', 'licencia_hasta', 'rol'].some(k => data[k] !== D.perfil[k]);
+  D.perfil = data;
+  if (cambio && !document.querySelector('input:focus,textarea:focus')) { render(); toast('Tu plan o tu licencia se actualizaron'); }
+}
 
 // ---------- arranque ----------
 async function iniciar() {
