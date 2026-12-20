@@ -92,7 +92,7 @@ function leerNomina(filas) {
 }
 
 // ---------- estado ----------
-let CONTACTO = null, LIMITES = null, GMAIL_CONFIG = false;
+let CONTACTO = null, LIMITES = null, GMAIL_CONFIG = false, BETA = false;
 let sb = null, sesion = null;
 const D = { word: null, perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [], actividades: [], alertas: [], notas: {} };
 const U = { plTab: 'comunicados', fmt: null, fmtCambios: false, fmtFoco: 'intro', nCurso: null, nAsig: null, nTri: 1, infEst: null, infVolver: null, infObs: {}, tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
@@ -160,7 +160,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 44;
+const VERSION = 45;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -196,7 +196,8 @@ async function iniciar() {
     const cfg = await fetch('/api/config').then(r => r.json());
     if (!cfg.url) throw new Error(cfg.error || 'Configuración incompleta');
     sb = supabase.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: true, autoRefreshToken: true } });
-    CONTACTO = cfg.contacto || null; LIMITES = cfg.limites || null; GMAIL_CONFIG = !!cfg.gmail;
+    CONTACTO = cfg.contacto || null; LIMITES = cfg.limites || null; GMAIL_CONFIG = !!cfg.gmail; BETA = !!cfg.beta;
+    document.querySelectorAll('#cab .marca').forEach(m => { if (BETA && !m.querySelector('.beta')) m.insertAdjacentHTML('beforeend', '<span class="beta">Beta</span>'); });
   } catch (e) {
     app.innerHTML = `<div class="cargando"><p>No se pudo conectar con el servidor. ${esc(e.message)}</p></div>`;
     return;
@@ -264,14 +265,14 @@ function vLogin() {
   $('cab').hidden = true;
   app.classList.add('full');
   if (U.recuperar) {
-    app.innerHTML = `<div class="login"><div class="lado"><h1>Zau<span style="background:var(--ink);color:var(--mint);padding:0 8px;border-radius:8px">Link</span></h1><p>Crea tu nueva contraseña.</p></div>
+    app.innerHTML = `<div class="login"><div class="lado"><h1>Zau<span style="background:var(--ink);color:var(--mint);padding:0 8px;border-radius:8px">Link</span>${BETA ? '<sup class="beta-grande">Beta</sup>' : ''}</h1><p>Crea tu nueva contraseña.</p></div>
     <form id="f-nueva"><h2>Nueva contraseña</h2>
      <label>Nueva contraseña (mínimo 8 caracteres)<input id="n-clave" type="password" autocomplete="new-password" minlength="8" required></label>
      <button class="pri">Guardar y entrar</button></form></div>`;
     return;
   }
   app.innerHTML = `<div class="login">
-   <div class="lado"><h1>Zau<span style="background:var(--ink);color:var(--mint);padding:0 8px;border-radius:8px">Link</span></h1>
+   <div class="lado"><h1>Zau<span style="background:var(--ink);color:var(--mint);padding:0 8px;border-radius:8px">Link</span>${BETA ? '<sup class="beta-grande">Beta</sup>' : ''}</h1>
     <p>Comunicados, convocatorias y notificaciones a los representantes de tus estudiantes, por correo y WhatsApp, con un solo toque.</p></div>
    <form id="f-login"><h2>Iniciar sesión</h2>
     <label>Correo<input id="l-correo" type="email" autocomplete="username" required></label>
@@ -279,7 +280,8 @@ function vLogin() {
     <button class="pri" id="l-entrar">Entrar</button>
     <button type="button" id="l-olvido" style="border:0">Olvidé mi contraseña</button>
     <p class="sample" style="margin:0;text-align:center">¿Necesitas ayuda? <a href="mailto:soporte@zaulink.com">soporte@zaulink.com</a> · <a href="/privacidad">Privacidad</a></p>
-    <p class="sample">¿Aún no tienes cuenta? Solicítala a tu proveedor de ZauLink.</p>
+    ${BETA ? '<p class="beta-aviso"><b>Versión beta gratuita</b> para docentes invitados. Tus comentarios nos ayudan a mejorar: <a href="mailto:soporte@zaulink.com?subject=Comentarios%20sobre%20ZauLink">escríbenos</a>.</p>' : ''}
+    <p class="sample">¿Aún no tienes cuenta? ${BETA ? 'Pide una invitación a la beta en soporte@zaulink.com.' : 'Solicítala a tu proveedor de ZauLink.'}</p>
     ${tarjetaAndroid(false)}
    </form></div>`;
 }
@@ -730,7 +732,7 @@ function vPerfil() {
   <div class="panel side"><h2>Mi perfil</h2>
    <p style="margin:0">Estos datos aparecen en tus comunicados: tu nombre como remitente, tu firma, la institución y el lugar de las reuniones.</p>
    <p style="margin:0"><b>Cuenta:</b> ${esc(p.email || '')}<br><b>Licencia:</b> ${licenciaOk() ? (p.licencia_hasta ? 'vigente hasta el ' + esc(fechaCorta(p.licencia_hasta)) : 'vigente') : 'no activa'}</p>
-   <p style="margin:0"><b>Plan:</b> ${esc(NOMBRE_PLAN[p.plan] || 'Básico')}${esAdmin() ? ' (administrador: todo incluido)' : ''} · <b>Correos de hoy:</b> ${correosHoy()} de ${limiteCorreos()}</p>
+   <p style="margin:0"><b>Plan:</b> ${esc(NOMBRE_PLAN[p.plan] || 'Básico')}${esAdmin() ? ' (administrador: todo incluido)' : ''}${BETA ? ' · <b>Beta gratuita</b>' : ''} · <b>Correos de hoy:</b> ${correosHoy()} de ${limiteCorreos()}</p>
    ${esPro() ? '' : '<button class="sm" data-verpro="1" style="justify-self:start">Ver qué incluye el Plan Pro</button>'}
    ${ES_ANDROID ? tarjetaAndroid(true) : ''}
    <p class="sample" style="margin:0">Soporte de ZauLink: <a href="mailto:${esc(CONTACTO?.correo || 'soporte@zaulink.com')}">${esc(CONTACTO?.correo || 'soporte@zaulink.com')}</a></p>
@@ -937,7 +939,8 @@ const MOD_INFO = {
 };
 function vBloqueado(m) {
   const info = MOD_INFO[m], p = D.perfil, c = CONTACTO;
-  const texto = `Hola${c?.nombre ? ' ' + c.nombre : ''}, soy ${p.nombre || p.email} (${p.email}). Quiero pasar al Plan Pro de ZauLink.`;
+  const texto = BETA ? `Hola${c?.nombre ? ' ' + c.nombre : ''}, soy ${p.nombre || p.email} (${p.email}). Quiero probar las funciones Pro en la beta de ZauLink.`
+    : `Hola${c?.nombre ? ' ' + c.nombre : ''}, soy ${p.nombre || p.email} (${p.email}). Quiero pasar al Plan Pro de ZauLink.`;
   const tel = c?.telefono ? telefono(c.telefono) : '';
   app.innerHTML = `<div class="bloqueo">
    ${U.volverPl ? '<button class="sm" data-volverpl="1" style="justify-self:start">← Volver</button>' : ''}
@@ -945,7 +948,11 @@ function vBloqueado(m) {
    <h2>${esc(info.titulo)}</h2>
    <p>Tu plan actual es <b>${esc(NOMBRE_PLAN[p.plan] || 'Básico')}</b>. Con el <b>Plan Pro</b> tienes:</p>
    <ul>${PRO_ITEMS.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-   ${EN_PLAY ? `<p>Esta función está disponible en el <b>Plan Pro</b>. Si tu cuenta ya tiene el Plan Pro, cierra sesión y vuelve a entrar para actualizarla.</p>` : `<p>Para pasar al Plan Pro, comunícate con ${esc(c?.nombre || 'tu proveedor de ZauLink')}:</p>
+   ${BETA ? `<p>Durante la <b>beta gratuita</b>, pide al administrador que te active estas funciones <b>sin costo</b>:</p>
+   <div class="acciones">
+    ${tel ? `<a class="btn wa" href="https://wa.me/${tel}?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">Pedir por WhatsApp</a>` : ''}
+    ${c?.correo ? `<a class="btn" href="mailto:${esc(c.correo)}?subject=${encodeURIComponent('Activar funciones Pro en la beta de ZauLink')}&body=${encodeURIComponent(texto)}">Pedir por correo</a>` : ''}
+   </div>` : EN_PLAY ? `<p>Esta función está disponible en el <b>Plan Pro</b>. Si tu cuenta ya tiene el Plan Pro, cierra sesión y vuelve a entrar para actualizarla.</p>` : `<p>Para pasar al Plan Pro, comunícate con ${esc(c?.nombre || 'tu proveedor de ZauLink')}:</p>
    <div class="acciones">
     ${tel ? `<a class="btn wa" href="https://wa.me/${tel}?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">Pedir por WhatsApp</a>` : ''}
     ${c?.correo ? `<a class="btn" href="mailto:${esc(c.correo)}?subject=${encodeURIComponent('Pasar al Plan Pro de ZauLink')}&body=${encodeURIComponent(texto)}">Pedir por correo</a>` : ''}

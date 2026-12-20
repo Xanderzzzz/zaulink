@@ -305,3 +305,6 @@ table.marcadores code{font-size:12px;white-space:nowrap}
 .esq-sucre>div i{font-weight:bold;font-size:8.5pt}
 .esq-sucre img{height:15mm}
 label.check input[type=checkbox]{flex:none}
+.marca .beta{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;background:var(--ink);color:var(--bg);border-radius:999px;padding:2px 7px;margin-left:6px;vertical-align:middle}
+.beta-aviso{background:var(--mint);color:var(--mintink);border-radius:10px;padding:10px 12px;margin:0;font-size:14px}
+.beta-grande{font-size:15px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;background:var(--bg);color:var(--ink);border:2px solid var(--ink);border-radius:999px;padding:2px 10px;margin-left:10px;vertical-align:top;position:relative;top:10px}
