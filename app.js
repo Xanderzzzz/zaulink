@@ -32,6 +32,35 @@ const genClave = () => { const a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVW
 const EN_APP = /ZauLinkApp/i.test(navigator.userAgent);
 // App instalada desde Google Play: no se muestran enlaces para comprar fuera de la tienda (política de pagos de Google).
 const EN_PLAY = /ZauLinkPlay/i.test(navigator.userAgent);
+const ES_ANDROID = /Android/i.test(navigator.userAgent), ES_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+// Tarjeta para instalar la app de Android (solo en la web; nunca dentro de la app ni en iPhone)
+function tarjetaAndroid(corta) {
+  if (EN_APP || ES_IOS) return '';
+  const boton = ES_ANDROID
+    ? '<a class="btn pri" href="/descargas/ZauLink.apk" download="ZauLink.apk">Descargar app para Android</a>'
+    : '<p class="sample" style="margin:0">Para instalarla, abre <b>zaulink.com</b> desde tu celular Android y toca «Descargar app para Android».</p>';
+  return `<div class="app-android">
+   <b>App de ZauLink para Android (opcional)</b>
+   ${corta ? '' : '<p>ZauLink funciona aquí mismo en la web, en cualquier celular o computadora. Si usas Android, la app además te permite:</p>'}
+   <ul>
+    <li>Elegir con qué WhatsApp enviar, si tienes dos en tu celular.</li>
+    <li>Imprimir y guardar informes en PDF directamente.</li>
+    <li>Guardar las plantillas de Excel en tu carpeta de Descargas.</li>
+    <li>Entrar a ZauLink con un toque desde tu pantalla de inicio.</li>
+   </ul>
+   ${boton}
+   <details><summary>¿Es segura? ¿Cómo se instala?</summary>
+    <p>Es la app oficial de ZauLink, firmada por ZauLink y descargada directamente de zaulink.com. Solo usa internet: no accede a tus contactos, fotos, cámara ni ubicación.</p>
+    <p>Como todavía no viene de Google Play, Android te mostrará un aviso. Es normal en apps descargadas desde una página web.</p>
+    <ol>
+     <li>Toca «Descargar app para Android».</li>
+     <li>Abre el archivo <b>ZauLink.apk</b> desde la notificación o desde Descargas.</li>
+     <li>Si Android lo pide, toca «Configuración» y permite instalar apps desde tu navegador.</li>
+     <li>Toca «Instalar» y luego «Abrir». Entra con tu mismo correo y contraseña.</li>
+    </ol>
+   </details>
+  </div>`;
+}
 
 // ---------- lectura de Excel ----------
 const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
@@ -130,7 +159,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 31;
+const VERSION = 32;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -220,7 +249,7 @@ function vLogin() {
     <button type="button" id="l-olvido" style="border:0">Olvidé mi contraseña</button>
     <p class="sample" style="margin:0;text-align:center">¿Necesitas ayuda? <a href="mailto:soporte@zaulink.com">soporte@zaulink.com</a> · <a href="/privacidad">Privacidad</a></p>
     <p class="sample">¿Aún no tienes cuenta? Solicítala a tu proveedor de ZauLink.</p>
-    ${EN_APP ? '' : '<p class="sample"><a href="/descargas/ZauLink.apk">Descargar la app para Android</a></p>'}
+    ${tarjetaAndroid(false)}
    </form></div>`;
 }
 
@@ -554,6 +583,7 @@ function vPerfil() {
    <p style="margin:0"><b>Cuenta:</b> ${esc(p.email || '')}<br><b>Licencia:</b> ${licenciaOk() ? (p.licencia_hasta ? 'vigente hasta el ' + esc(fechaCorta(p.licencia_hasta)) : 'vigente') : 'no activa'}</p>
    <p style="margin:0"><b>Plan:</b> ${esc(NOMBRE_PLAN[p.plan] || 'Básico')}${esAdmin() ? ' (administrador: todo incluido)' : ''} · <b>Correos de hoy:</b> ${correosHoy()} de ${limiteCorreos()}</p>
    ${esPro() ? '' : '<button class="sm" data-verpro="1" style="justify-self:start">Ver qué incluye el Plan Pro</button>'}
+   ${ES_ANDROID ? tarjetaAndroid(true) : ''}
    <p class="sample" style="margin:0">Soporte de ZauLink: <a href="mailto:${esc(CONTACTO?.correo || 'soporte@zaulink.com')}">${esc(CONTACTO?.correo || 'soporte@zaulink.com')}</a></p>
   </div>
   <form class="panel" id="f-perfil">
