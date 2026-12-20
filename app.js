@@ -159,7 +159,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 38;
+const VERSION = 39;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -584,6 +584,76 @@ function vPlantillas() {
 }
 
 // ---------- PERFIL ----------
+// ---- Firma en imagen (rúbrica) para las citaciones ----
+// Quita el fondo del papel (sombras incluidas), recorta y deja la tinta sobre fondo transparente.
+function procesarFirma(file) {
+  return new Promise((ok, mal) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight)), W = Math.round(img.naturalWidth * k), H = Math.round(img.naturalHeight * k);
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, W, H);
+      const id = g.getImageData(0, 0, W, H), d = id.data, L = new Float32Array(W * H);
+      for (let i = 0; i < W * H; i++) L[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+      // Fondo local: la zona más clara de cada bloque (así una sombra no se toma como tinta)
+      const B = 24, bw = Math.ceil(W / B), bh = Math.ceil(H / B), fondo = new Float32Array(bw * bh);
+      for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
+        const v = []; for (let y = by * B; y < Math.min(H, by * B + B); y += 2) for (let x = bx * B; x < Math.min(W, bx * B + B); x += 2) v.push(L[y * W + x]);
+        v.sort((a, b) => a - b); fondo[by * bw + bx] = v[Math.floor(v.length * 0.9)];
+      }
+      const fdo = (x, y) => { let m = 0; const cx = Math.floor(x / B), cy = Math.floor(y / B);
+        for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const X = cx + i, Y = cy + j; if (X >= 0 && Y >= 0 && X < bw && Y < bh) m = Math.max(m, fondo[Y * bw + X]); } return m; };
+      let x0 = W, y0 = H, x1 = -1, y1 = -1;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x, r = d[i * 4], gg = d[i * 4 + 1], b = d[i * 4 + 2];
+        const oscuro = fdo(x, y) - L[i], croma = Math.max(r, gg, b) - Math.min(r, gg, b);
+        const a = Math.max(0, Math.min(255, (oscuro - 28) * 5 + (croma > 60 && oscuro > 15 ? 120 : 0)));
+        d[i * 4 + 3] = a;
+        if (a > 0) { // tinta más intensa y limpia
+          const f = 0.55; d[i * 4] = r * f; d[i * 4 + 1] = gg * f; d[i * 4 + 2] = Math.min(255, b * 0.9 + 20);
+        }
+      }
+      // Quita lo que toca el borde de la foto (mesa, ropa, sombras) y los puntitos sueltos
+      const vis = new Uint8Array(W * H), cola = new Int32Array(W * H);
+      for (let s0 = 0; s0 < W * H; s0++) {
+        if (vis[s0] || d[s0 * 4 + 3] <= 60) continue;
+        let n = 0, ini = 0, borde = false; cola[n++] = s0; vis[s0] = 1;
+        while (ini < n) { const i = cola[ini++], x = i % W, y = (i / W) | 0;
+          if (x === 0 || y === 0 || x === W - 1 || y === H - 1) borde = true;
+          for (const j of [i - 1, i + 1, i - W, i + W]) if (j >= 0 && j < W * H && !vis[j] && d[j * 4 + 3] > 60 && Math.abs((j % W) - x) <= 1) { vis[j] = 1; cola[n++] = j; } }
+        if (borde || n < 25) for (let k = 0; k < n; k++) d[cola[k] * 4 + 3] = 0;
+      }
+      for (let i = 0; i < W * H; i++) { const a = d[i * 4 + 3]; if (a > 0 && a <= 60) { const x = i % W, y = (i / W) | 0; let cerca = false;
+        for (const j of [i - 1, i + 1, i - W, i + W]) if (j >= 0 && j < W * H && d[j * 4 + 3] > 60) cerca = true; if (!cerca) d[i * 4 + 3] = 0; } }
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 90) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (x1 < 0) return mal(new Error('No se encontró la firma en la foto. Firma con bolígrafo oscuro sobre papel blanco.'));
+      g.putImageData(id, 0, 0);
+      const p = 10; x0 = Math.max(0, x0 - p); y0 = Math.max(0, y0 - p); x1 = Math.min(W - 1, x1 + p); y1 = Math.min(H - 1, y1 + p);
+      const cw = x1 - x0 + 1, ch = y1 - y0 + 1, z = Math.min(1, 600 / cw, 260 / ch);
+      const out = document.createElement('canvas'); out.width = Math.round(cw * z); out.height = Math.round(ch * z);
+      out.getContext('2d').drawImage(cv, x0, y0, cw, ch, 0, 0, out.width, out.height);
+      ok(out.toDataURL('image/png'));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); mal(new Error('No se pudo leer la imagen. Usa una foto JPG o PNG.')); };
+    img.src = url;
+  });
+}
+const firmaActiva = p => !!(p?.usar_firma && p?.firma_img);
+function panelFirma() {
+  const p = D.perfil;
+  return `<div class="panel" id="panel-firma"><h2>Firma en imagen</h2>
+   <p class="sample" style="margin:0">Opcional. Tu firma aparece en las citaciones a representantes (convocatorias que se imprimen y la que abre el representante con el enlace). No se usa en ningún otro documento.</p>
+   <label class="check"><input type="checkbox" id="pf-usarfirma" ${p.usar_firma ? 'checked' : ''} ${p.firma_img ? '' : 'disabled'}> Poner mi firma en las citaciones</label>
+   ${p.firma_img ? `<div class="firma-prev"><img src="${esc(p.firma_img)}" alt="Tu firma"></div>` : '<p class="sample" style="margin:0">Toma una foto de tu firma en una hoja blanca, con buena luz. ZauLink quita el fondo solo.</p>'}
+   <div class="acciones"><label class="btn">${p.firma_img ? 'Cambiar firma' : 'Subir foto de mi firma'}<input type="file" id="pf-firmaimg" accept="image/*" hidden></label>
+   ${p.firma_img ? '<button type="button" class="sm" id="pf-quitarfirma">Quitar firma</button>' : ''}</div>
+  </div>`;
+}
+async function guardarFirma(cambios) {
+  try { await q(sb.from('perfiles').update(cambios).eq('id', D.perfil.id)); Object.assign(D.perfil, cambios); return true; }
+  catch (e) { toast(/firma|schema cache/i.test(String(e?.message)) ? 'Falta activar la firma: ejecuta en Supabase el archivo 09_firma.sql' : errorTxt(e)); return false; }
+}
+
 function vPerfil() {
   const p = D.perfil;
   app.innerHTML = avisoLicencia() + `<div class="two">
@@ -611,7 +681,7 @@ function vPerfil() {
    <p class="sample">La sumativa vale el resto (${esc(100 - Number(p.peso_formativa ?? 70))} %). El aviso automático se envía una sola vez por asignatura y trimestre; luego puedes reenviarlo desde Calificaciones.</p>` : ''}
    <button class="pri" style="justify-self:start">Guardar perfil</button>
   </form>
-  <div></div>
+  ${verCPP() ? panelFirma() : '<div></div>'}
   <form class="panel" id="f-clave">
    <h2>Cambiar contraseña</h2>
    <label>Nueva contraseña (mínimo 8 caracteres)<input id="pf-clave" type="password" autocomplete="new-password" minlength="8"></label>
@@ -1055,7 +1125,7 @@ function esquelaHTML(c) {
    <p class="esq-txt">Estimado/a representante del Sr / Srta: <u>${esc(e?.nombre || '')}</u>, estudiante del curso <u>${esc(cur)}</u> paralelo <u>${esc(par || '—')}</u>, en atención a lo que determina el Art. 13, lit. C de la LOEI <b><i>“Apoyar y hacer seguimiento al aprendizaje de sus representados y atender los llamados y requerimientos de los profesores y autoridades de los planteles”</i></b>, se requiere su presencia en la institución el día: <u>${esc(diaReunion(c.fecha_reunion))}</u> del presente año a las <u>${esc(c.hora_reunion)}</u> para tratar asuntos relacionados con la asignatura de: <u>${esc(c.asignatura || '—')}</u>.</p>
    <p>Agradecemos su presencia.</p>
    <div class="esq-pie">
-    <div class="esq-firma"><span class="linea"></span><b>DOCENTE</b><small>${esc(D.perfil.nombre || '')}</small></div>
+    <div class="esq-firma">${firmaActiva(D.perfil) ? `<img class="esq-rubrica" src="${esc(D.perfil.firma_img)}" alt="">` : ''}<span class="linea"></span><b>DOCENTE</b><small>${esc(D.perfil.nombre || '')}</small></div>
     <table class="esq-mot"><tr><td class="x">${X('disciplina')}</td><td>DISCIPLINA</td><td class="x">${X('academico')}</td><td>ACADÉMICO</td></tr><tr><td class="x">${X('otros')}</td><td>OTROS</td><td colspan="2"></td></tr></table>
    </div>
   </div>`;
@@ -1735,6 +1805,7 @@ document.addEventListener('click', async ev => {
 
   // Formato del informe
   if (d.pltab) { U.plTab = d.pltab; vPlantillas(); scrollTo(0, 0); return; }
+  if (b.id === 'pf-quitarfirma') { if (await guardarFirma({ firma_img: null, usar_firma: false })) toast('Firma quitada'); vPerfil(); return; }
   if (d.cppsub) { U.cppSub = d.cppsub; U.convOtra = null; vCPP(); return; }
   if (d.convir) { U.tab = 'plantillas'; U.plTab = 'cpp'; U.cppSub = 'conv'; U.convOtra = null; render(); scrollTo(0, 0); return; }
   if (d.convadd) { await agregarConv(tipo(d.convadd), alumno()); vPanel(); return; }
@@ -1955,6 +2026,12 @@ document.addEventListener('change', async ev => {
     for (const f of files) { try { s.fotos.push(await reducirFoto(f)); } catch (e) { toast(e.message); } }
     cppActualizarLineaFotos(); vCPP(); return;
   }
+  if (id === 'pf-firmaimg' && el.files?.[0]) {
+    toast('Preparando tu firma…');
+    try { const img = await procesarFirma(el.files[0]); if (await guardarFirma({ firma_img: img, usar_firma: true })) toast('Firma guardada'); } catch (e) { toast(e.message); }
+    vPerfil(); return;
+  }
+  if (id === 'pf-usarfirma') { await guardarFirma({ usar_firma: el.checked }); vPerfil(); return; }
   if (id === 'cpp-jornada') { U.cpp.jornada = el.value; lsSet('jornada', el.value); return; }
   if (id === 'cpp-fecha') { U.cpp.fecha = el.value || iso(new Date()); return; }
   if (el.dataset.convsel) { U.convSel[el.dataset.convsel] = el.checked; vConvocatorias(); return; }

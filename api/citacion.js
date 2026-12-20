@@ -21,7 +21,7 @@ function pagina(titulo, cuerpo) {
 .esq{width:100%;max-width:560px;background:#fff;border:1px solid #000;padding:14px 18px;font:15px/1.55 Calibri,Carlito,Arial,sans-serif;display:flex;flex-direction:column;gap:10px}
 .esq p{margin:0}.esq u{text-decoration:none;border-bottom:1px solid #000;padding:0 3px}.cab{display:flex;gap:12px;align-items:center;font:bold 15px/1.25 Arial,sans-serif}.cab img{height:52px}
 .txt{text-align:justify}.pie{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px;margin-top:14px}
-.firma{display:grid;font-size:13px}.firma span{width:170px;border-bottom:1px solid #000;height:30px;margin-bottom:4px}
+.firma{display:grid;font-size:13px;position:relative}.rub{position:absolute;left:6px;bottom:34px;height:56px;max-width:170px;object-fit:contain}.firma span{width:170px;border-bottom:1px solid #000;height:30px;margin-bottom:4px}
 table{border-collapse:collapse;font-size:11px}td{border:1px solid #000;padding:3px 8px;height:22px}td.x{width:22px;text-align:center;font-weight:bold}
 .nota{max-width:560px;margin:0 auto;padding:0 12px 24px;color:#555;font-size:13px;text-align:center}
 @media print{@page{size:A5 landscape;margin:8mm}body{background:#fff}.top,.nota{display:none}.hoja{padding:0}.esq{max-width:none;font-size:12.5px}}
@@ -43,7 +43,8 @@ export default async function handler(req, res) {
     if (c.vence && c.vence < hoyEc()) return noValido('El enlace ya venció.');
     const [{ data: e }, { data: p }] = await Promise.all([
       admin.from('estudiantes').select('nombre,curso_id').eq('id', c.estudiante_id).maybeSingle(),
-      admin.from('perfiles').select('nombre').eq('id', c.docente_id).maybeSingle(),
+      admin.from('perfiles').select('nombre,firma_img,usar_firma').eq('id', c.docente_id).maybeSingle()
+        .then(r => r.error ? admin.from('perfiles').select('nombre').eq('id', c.docente_id).maybeSingle() : r),
     ]);
     if (!e) return noValido('El enlace ya no está disponible.');
     const { data: cu } = await admin.from('cursos').select('nombre').eq('id', e.curso_id).maybeSingle();
@@ -56,7 +57,7 @@ export default async function handler(req, res) {
  <p>Quito, <u>${esc(fechaLarga(c.emitida))}</u></p>
  <p class="txt">Estimado/a representante del Sr / Srta: <u>${esc(e.nombre)}</u>, estudiante del curso <u>${esc(cur)}</u> paralelo <u>${esc(par || '—')}</u>, en atención a lo que determina el Art. 13, lit. C de la LOEI <b><i>“Apoyar y hacer seguimiento al aprendizaje de sus representados y atender los llamados y requerimientos de los profesores y autoridades de los planteles”</i></b>, se requiere su presencia en la institución el día: <u>${esc(diaReunion(c.fecha_reunion))}</u> del presente año a las <u>${esc(c.hora_reunion)}</u> para tratar asuntos relacionados con la asignatura de: <u>${esc(c.asignatura || '—')}</u>.</p>
  <p>Agradecemos su presencia.</p>
- <div class="pie"><div class="firma"><span></span><b>DOCENTE</b><small>${esc(p?.nombre || '')}</small></div>
+ <div class="pie"><div class="firma">${p?.usar_firma && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(p?.firma_img || '') ? `<img class="rub" src="${p.firma_img}" alt="">` : ''}<span></span><b>DOCENTE</b><small>${esc(p?.nombre || '')}</small></div>
   <table><tr><td class="x">${X('disciplina')}</td><td>DISCIPLINA</td><td class="x">${X('academico')}</td><td>ACADÉMICO</td></tr><tr><td class="x">${X('otros')}</td><td>OTROS</td><td colspan="2"></td></tr></table></div>
 </div></div>
 <p class="nota">Enlace personal y temporal${c.vence ? `, válido hasta el ${esc(fechaLarga(c.vence))}` : ''}. Enviado mediante ZauLink.</p>`);
