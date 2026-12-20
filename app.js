@@ -101,6 +101,19 @@ async function api(ruta, cuerpo) {
   return j;
 }
 
+// ---------- actualización automática ----------
+// Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
+const VERSION = 13;
+async function revisarVersion() {
+  try {
+    const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
+    const v = (await r.json()).v;
+    if (v && v !== VERSION && !document.querySelector('input:focus,textarea:focus')) location.reload();
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') revisarVersion(); });
+setInterval(revisarVersion, 10 * 60 * 1000);
+
 // ---------- arranque ----------
 async function iniciar() {
   try {
