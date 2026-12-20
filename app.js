@@ -30,6 +30,8 @@ const genClave = () => { const a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVW
 // ---------- WhatsApp ----------
 // Dentro de la app de Android, los enlaces wa.me los abre el sistema y aparece «Abrir con» (WhatsApp normal o clonado).
 const EN_APP = /ZauLinkApp/i.test(navigator.userAgent);
+// App instalada desde Google Play: no se muestran enlaces para comprar fuera de la tienda (política de pagos de Google).
+const EN_PLAY = /ZauLinkPlay/i.test(navigator.userAgent);
 
 // ---------- lectura de Excel ----------
 const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
@@ -128,7 +130,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 30;
+const VERSION = 31;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -216,7 +218,7 @@ function vLogin() {
     <label>Contraseña<input id="l-clave" type="password" autocomplete="current-password" required></label>
     <button class="pri" id="l-entrar">Entrar</button>
     <button type="button" id="l-olvido" style="border:0">Olvidé mi contraseña</button>
-    <p class="sample" style="margin:0;text-align:center">¿Necesitas ayuda? <a href="mailto:soporte@zaulink.com">soporte@zaulink.com</a></p>
+    <p class="sample" style="margin:0;text-align:center">¿Necesitas ayuda? <a href="mailto:soporte@zaulink.com">soporte@zaulink.com</a> · <a href="/privacidad">Privacidad</a></p>
     <p class="sample">¿Aún no tienes cuenta? Solicítala a tu proveedor de ZauLink.</p>
     ${EN_APP ? '' : '<p class="sample"><a href="/descargas/ZauLink.apk">Descargar la app para Android</a></p>'}
    </form></div>`;
@@ -762,12 +764,12 @@ function vBloqueado(m) {
    <h2>${esc(info.titulo)}</h2>
    <p>Tu plan actual es <b>${esc(NOMBRE_PLAN[p.plan] || 'Básico')}</b>. Con el <b>Plan Pro</b> tienes:</p>
    <ul>${PRO_ITEMS.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-   <p>Para pasar al Plan Pro, comunícate con ${esc(c?.nombre || 'tu proveedor de ZauLink')}:</p>
+   ${EN_PLAY ? `<p>Esta función está disponible en el <b>Plan Pro</b>. Si tu cuenta ya tiene el Plan Pro, cierra sesión y vuelve a entrar para actualizarla.</p>` : `<p>Para pasar al Plan Pro, comunícate con ${esc(c?.nombre || 'tu proveedor de ZauLink')}:</p>
    <div class="acciones">
     ${tel ? `<a class="btn wa" href="https://wa.me/${tel}?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">Pedir por WhatsApp</a>` : ''}
     ${c?.correo ? `<a class="btn" href="mailto:${esc(c.correo)}?subject=${encodeURIComponent('Pasar al Plan Pro de ZauLink')}&body=${encodeURIComponent(texto)}">Pedir por correo</a>` : ''}
    </div>
-   ${c?.correo ? `<p class="sample">Correo: ${esc(c.correo)}${tel ? ' · WhatsApp: +' + esc(tel) : ''}</p>` : ''}
+   ${c?.correo ? `<p class="sample">Correo: ${esc(c.correo)}${tel ? ' · WhatsApp: +' + esc(tel) : ''}</p>` : ''}`}
   </div>`;
 }
 

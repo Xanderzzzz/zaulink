@@ -3,17 +3,20 @@ plugins {
 }
 
 def codigo = (System.getenv('VERSION_CODE') ?: '1') as Integer
+// CANAL=play genera la versión para Google Play (sin enlaces de compra externos)
+def canal = System.getenv('CANAL') ?: 'web'
 
 android {
     namespace 'com.zaulink.app'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
         applicationId 'com.zaulink.app'
         minSdk 24
-        targetSdk 34
+        targetSdk 36
         versionCode codigo
-        versionName "1.1.${codigo}"
+        versionName "1.2.${codigo}"
+        resValue "string", "canal", canal
     }
 
     // Firma definitiva: solo si existen los secretos en GitHub (ver android/README.md).

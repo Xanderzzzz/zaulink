@@ -26,7 +26,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.13'
 
       - name: Preparar firma (si existen los secretos)
         env:
@@ -44,20 +44,36 @@ jobs:
         run: |
           [ -z "$KEYSTORE_PASSWORD" ] && unset KEYSTORE_PASSWORD
           gradle assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk ../ZauLink.apk
+
+      - name: Compilar .aab para Google Play
+        working-directory: android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          CANAL: play
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          [ -z "$KEYSTORE_PASSWORD" ] && unset KEYSTORE_PASSWORD
+          gradle bundleRelease --no-daemon --stacktrace
+          cp app/build/outputs/bundle/release/app-release.aab ../ZauLink-play-${{ github.run_number }}.aab
 
       - name: Guardar el APK
         uses: actions/upload-artifact@v4
         with:
           name: ZauLink-android
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: |
+            ZauLink.apk
+            ZauLink-play-*.aab
 
       - name: Publicar en zaulink.com/descargas/ZauLink.apk
         run: |
           rm -f android/app/release.jks
           mkdir -p descargas
-          cp android/app/build/outputs/apk/release/app-release.apk descargas/ZauLink.apk
+          cp ZauLink.apk descargas/ZauLink.apk
           git config user.name "ZauLink bot"
           git config user.email "actions@users.noreply.github.com"
           git add descargas/ZauLink.apk
-          git commit -m "APK de Android versión 1.0.${{ github.run_number }}" || exit 0
+          git commit -m "APK de Android versión 1.2.${{ github.run_number }}" || exit 0
           git push
