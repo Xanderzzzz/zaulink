@@ -104,7 +104,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 14;
+const VERSION = 15;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -186,7 +186,7 @@ function vLogin() {
 }
 
 // ---------- navegación ----------
-const TABS = [['panel', 'Panel'], ['notas', 'Calificaciones'], ['resumen', 'Resumen'], ['cursos', 'Cursos y estudiantes'], ['plantillas', 'Plantillas'], ['perfil', 'Mi perfil']];
+const TABS = [['perfil', 'Mi perfil'], ['cursos', 'Cursos y estudiantes'], ['plantillas', 'Plantillas'], ['panel', 'Comunicados'], ['notas', 'Calificaciones'], ['resumen', 'Resumen']];
 function render() {
   $('cab').hidden = false;
   app.classList.remove('full');
@@ -256,7 +256,7 @@ function vPanel() {
   if (!D.cursos.length) { app.innerHTML = avisoLicencia() + `<div class="panel"><h2>Bienvenido a ZauLink</h2><p>Empieza creando tus cursos y cargando tu nómina en <b>Cursos y estudiantes</b>, y completa tus datos en <b>Mi perfil</b>.</p><button class="pri" data-tab="cursos" style="justify-self:start">Crear mis cursos</button></div>`; return; }
   app.innerHTML = avisoLicencia() + `<section class="reg">
   <div class="pick">
-   <h2>Panel</h2>
+   <h2>Comunicados</h2>
    <div><b class="lbl">Curso / paralelo</b><div class="cursos">${D.cursos.map(x => `<button data-cursel="${x.id}" aria-pressed="${x.id === U.cursoId}">${esc(x.nombre)}</button>`).join('')}</div></div>
    <label>Estudiante<select id="p-est"><option value="">Elige un estudiante</option>${estDe(U.cursoId).map(x => { const n = conteo(x.id); return `<option value="${x.id}" ${x.id === U.estId ? 'selected' : ''}>${esc(x.nombre)}${n ? ` · ${n} novedad${n > 1 ? 'es' : ''}` : ''}</option>`; }).join('')}</select></label>
    <label>Asignatura / módulo<select id="p-asig"><option value="">${D.asignaturas.length ? 'Elige la asignatura' : 'Agrega asignaturas en «Cursos y estudiantes»'}</option>${D.asignaturas.map(a => `<option ${a.nombre === U.asig ? 'selected' : ''}>${esc(a.nombre)}</option>`).join('')}</select></label>
