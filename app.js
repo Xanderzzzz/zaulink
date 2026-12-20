@@ -128,7 +128,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 25;
+const VERSION = 26;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -337,7 +337,7 @@ async function registrarWa(t) {
 function vResumen() {
   const c = curso(U.resCurso);
   const ests = c ? estDe(c.id) : [];
-  const rows = ests.map(e => { const tot = conteo(e.id); return `<tr><td>${esc(e.nombre)}</td>${D.tipos.map(t => { const n = conteo(e.id, t.id); return `<td class="n ${n >= 2 ? 'hi' : ''}">${n || ''}</td>`; }).join('')}<td class="n"><b>${tot || ''}</b></td></tr>`; }).join('');
+  const rows = ests.map(e => { const tot = conteo(e.id); return `<tr><td>${esc(e.nombre)}</td>${D.tipos.map(t => { const n = conteo(e.id, t.id); return `<td class="n ${n >= 2 ? 'hi' : ''}">${n || ''}</td>`; }).join('')}<td class="n"><b>${tot || ''}</b></td><td>${tot ? `<button class="sm" data-repest="${e.id}">PDF</button>` : ''}</td></tr>`; }).join('');
   const nomE = id => { const e = D.estudiantes.find(x => x.id === id); return e ? e.nombre + ' · ' + (curso(e.curso_id)?.nombre || '') : '(estudiante eliminado)'; };
   const lista = D.coms.filter(h => !c || h.curso_id === c.id).slice(0, 80);
   const hist = lista.map(h => { const d = new Date(h.creado); return `<li><span>${esc(nomE(h.estudiante_id))}<br><small>${esc(tipo(h.tipo_id)?.nombre || h.tipo_nombre || 'Comunicado')} · ${h.canal === 'whatsapp' ? 'WhatsApp' : 'Correo'} · ${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)} ${d.getFullYear()}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</small></span><button class="sm" data-delh="${h.id}">Quitar</button></li>`; }).join('');
@@ -350,20 +350,53 @@ function vResumen() {
    <div class="grid1" style="margin-top:8px">
     <b class="lbl">Reporte en PDF</b>
     <div class="row"><label style="flex:1 1 130px">Desde<input type="date" id="rep-desde" value="${esc(U.repDesde || '')}"></label><label style="flex:1 1 130px">Hasta<input type="date" id="rep-hasta" value="${esc(U.repHasta || '')}"></label></div>
-    <button class="pri" id="rep-generar">Generar PDF de novedades</button>
-    <p class="sample">Deja las fechas vacías para incluir todo.</p>
+    <button class="pri" id="rep-todos">PDF de cada estudiante (uno por página)</button>
+    <button id="rep-generar">PDF general del curso</button>
+    <p class="sample">Deja las fechas vacías para incluir todo. Para un solo estudiante, toca «PDF» en su fila.</p>
    </div></div>
   <div class="panel"><h2>Novedades por estudiante</h2>
-   <div class="scroll"><table class="res"><thead><tr><th>Estudiante</th>${D.tipos.map(t => `<th>${esc(t.nombre)}</th>`).join('')}<th>Total</th></tr></thead><tbody>${rows || `<tr><td colspan="${D.tipos.length + 2}" class="vacio">Sin estudiantes.</td></tr>`}</tbody></table></div>
+   <div class="scroll"><table class="res"><thead><tr><th>Estudiante</th>${D.tipos.map(t => `<th>${esc(t.nombre)}</th>`).join('')}<th>Total</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="${D.tipos.length + 3}" class="vacio">Sin estudiantes.</td></tr>`}</tbody></table></div>
    <h2 style="margin-top:12px">Historial reciente</h2>
    ${hist ? `<ul class="hist">${hist}</ul>` : '<p class="vacio">Todavía no hay comunicados registrados.</p>'}
   </div></div>`;
 }
 
 // Reporte de novedades del curso (para imprimir o guardar en PDF)
+// Documento individual de novedades de un estudiante
+function hojaEstudiante(e, coms, rango) {
+  const p = D.perfil, F = formato();
+  const nombreTipo = h => tipo(h.tipo_id)?.nombre || h.tipo_nombre || 'Comunicado';
+  const fecha = h => { const d = new Date(h.creado); return `${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)} ${d.getFullYear()}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const porTipo = {}; coms.forEach(h => porTipo[nombreTipo(h)] = (porTipo[nombreTipo(h)] || 0) + 1);
+  return `<article class="informe reporte rep-hoja">
+   <header class="inf-cab">
+    ${F.logo ? `<img class="inf-logo" src="${esc(F.logo)}" alt="">` : ''}
+    <div class="inf-centro">${p.institucion ? `<div class="inf-inst">${esc(p.institucion)}</div>` : ''}<h1>Reporte de novedades del estudiante</h1><div class="sample">${esc(rango)} · Emitido el ${esc(fechaLarga())}</div></div>
+    ${F.logo2 ? `<img class="inf-logo" src="${esc(F.logo2)}" alt="">` : (!F.logo ? '<div class="marca">Zau<span>Link</span></div>' : '')}
+   </header>
+   <dl class="inf-datos"><div><dt>Estudiante</dt><dd>${esc(e.nombre)}</dd></div><div><dt>Curso</dt><dd>${esc(curso(e.curso_id)?.nombre || '')}</dd></div><div><dt>Representante</dt><dd>${esc(e.representante || '—')}</dd></div><div><dt>Docente</dt><dd>${esc(p.nombre || '')}</dd></div></dl>
+   <h2>Resumen (${coms.length} comunicado${coms.length === 1 ? '' : 's'})</h2>
+   ${coms.length ? `<div class="rep-chips">${Object.entries(porTipo).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<span><b>${n}</b> ${esc(t)}</span>`).join('')}</div>
+   <h2>Detalle</h2>
+   <table><thead><tr><th>Fecha</th><th>Tipo de comunicado</th><th>Medio</th></tr></thead><tbody>${coms.slice().sort((x, y) => String(x.creado).localeCompare(String(y.creado))).map(h => `<tr><td>${esc(fecha(h))}</td><td>${esc(nombreTipo(h))}</td><td>${h.canal === 'whatsapp' ? 'WhatsApp' : 'Correo'}</td></tr>`).join('')}</tbody></table>`
+   : '<p class="vacio">Este estudiante no tiene comunicados registrados en estas fechas.</p>'}
+   <div class="inf-firmas"><div class="inf-firma"><div class="linea"></div><div><b>${multilinea(p.firma || p.nombre || '')}</b></div></div><div class="inf-firma"><div class="linea"></div><div><b>${esc(e.representante || 'Representante legal')}</b></div><div class="sample">Representante legal · Recibí conforme</div></div></div>
+  </article>`;
+}
+
 function vReporte() {
   const c = curso(U.resCurso);
   if (!c) { U.tab = 'resumen'; return render(); }
+  if (U.repModo === 'estudiante' || U.repModo === 'todos') {
+    const desde = U.repDesde || '', hasta = U.repHasta || '';
+    const enRango = h => { const d = iso(new Date(h.creado)); return (!desde || d >= desde) && (!hasta || d <= hasta); };
+    const rango = desde || hasta ? `Del ${desde ? fechaCorta(desde) : 'inicio'} al ${hasta ? fechaCorta(hasta) : fechaCorta(iso(new Date()))}` : 'Todo el periodo registrado';
+    const coms = e => D.coms.filter(h => h.estudiante_id === e.id && enRango(h));
+    const lista = U.repModo === 'estudiante' ? [estudiante(U.repEst)].filter(Boolean) : estDe(c.id).filter(e => coms(e).length);
+    app.innerHTML = `<div class="noprint row" style="margin-bottom:14px"><button data-volverres="1">← Volver</button><button class="pri" id="rep-imprimir">Imprimir o guardar PDF</button><span class="sample">${lista.length} documento${lista.length === 1 ? '' : 's'}${lista.length > 1 ? ', uno por página' : ''}</span></div>
+     ${lista.length ? lista.map(e => hojaEstudiante(e, coms(e), rango)).join('') : '<div class="panel"><p class="vacio">Ningún estudiante tiene comunicados en estas fechas.</p></div>'}`;
+    return;
+  }
   const p = D.perfil, F = formato(), desde = U.repDesde || '', hasta = U.repHasta || '';
   const enRango = h => { const d = iso(new Date(h.creado)); return (!desde || d >= desde) && (!hasta || d <= hasta); };
   const coms = D.coms.filter(h => h.curso_id === c.id && enRango(h));
@@ -1121,7 +1154,12 @@ document.addEventListener('click', async ev => {
   if (d.alerta) { const [eid, aid, t] = d.alerta.split('|'); b.disabled = true; try { await enviarAlerta(estudiante(eid), aid, Number(t), false); } catch (err) { toast(errorTxt(err)); } pintarRiesgo(); return; }
   if (d.alertawa) { if (b.getAttribute('aria-disabled') === 'true') { ev.preventDefault(); return; } const [eid, aid, t] = d.alertawa.split('|'); alertaWa(estudiante(eid), aid, Number(t)); return; }
   if (d.informe) { abrirInforme(d.informe); return; }
-  if (b.id === 'rep-generar') { U.repDesde = $('rep-desde').value; U.repHasta = $('rep-hasta').value; if (U.repDesde && U.repHasta && U.repDesde > U.repHasta) { toast('La fecha «Desde» debe ser anterior a «Hasta»'); return; } U.tab = 'reporte'; render(); scrollTo(0, 0); return; }
+  if (d.repest || b.id === 'rep-todos') {
+    U.repDesde = $('rep-desde')?.value || ''; U.repHasta = $('rep-hasta')?.value || '';
+    if (U.repDesde && U.repHasta && U.repDesde > U.repHasta) { toast('La fecha «Desde» debe ser anterior a «Hasta»'); return; }
+    U.repModo = d.repest ? 'estudiante' : 'todos'; U.repEst = d.repest || null; U.tab = 'reporte'; render(); scrollTo(0, 0); return;
+  }
+  if (b.id === 'rep-generar') { U.repModo = 'curso'; U.repDesde = $('rep-desde').value; U.repHasta = $('rep-hasta').value; if (U.repDesde && U.repHasta && U.repDesde > U.repHasta) { toast('La fecha «Desde» debe ser anterior a «Hasta»'); return; } U.tab = 'reporte'; render(); scrollTo(0, 0); return; }
   if (d.volverres) { U.tab = 'resumen'; render(); return; }
   if (b.id === 'rep-imprimir') { if (window.ZauLinkApp?.imprimir) window.ZauLinkApp.imprimir(); else window.print(); return; }
   if (d.colawa) { const x = colaWa.shift(); if (x) alertaWa(estudiante(x.estId), x.a, x.t); setTimeout(pintarColaWa, 0); return; }
