@@ -106,7 +106,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 17;
+const VERSION = 18;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -607,10 +607,17 @@ function vNotas() {
     <div class="row"><select id="na-tipo" style="flex:1 1 130px"><option value="formativa">Formativa (${r2(pesoF() * 100)} %)</option><option value="sumativa">Sumativa (${r2(100 - pesoF() * 100)} %)</option></select><input type="date" id="na-fecha" value="${iso(new Date())}" style="flex:1 1 150px"></div>
     <button class="pri">Agregar columna</button>
    </form>
+   <div class="grid1">
+    <b class="lbl">Notas desde Excel</b>
+    <button type="button" id="n-plantilla">Descargar plantilla de este trimestre</button>
+    <label class="subir">Subir plantilla con notas<input type="file" id="n-archivo" accept=".xlsx,.xls,.ods,.csv"></label>
+    <p class="sample">La plantilla trae los estudiantes de ${esc(curso(c)?.nombre || '')} y las actividades de ${esc(asignatura(a)?.nombre || '')} (${t}.º trimestre). Llénala y súbela.</p>
+   </div>
    <p class="sample">Nota mínima: <b>${f2(umbral())}</b> · Aviso automático: <b>${p.alerta_auto ? 'activado' : 'desactivado'}</b>. Puedes cambiarlo en Mi perfil.</p>
   </div>
   <div class="panel">
    <h2>${esc(asignatura(a)?.nombre || '')} · ${esc(curso(c)?.nombre || '')} · ${t}.º trimestre</h2>
+   ${vistaNotasArchivo()}
    ${acts.length ? `<div class="scroll cuadro"><table class="tnotas"><thead><tr><th class="fijo">Estudiante</th>${F.map(cab).join('')}${F.length ? '<th class="calc">Prom. formativa</th>' : ''}${S.map(cab).join('')}${S.length ? '<th class="calc">Prom. sumativa</th>' : ''}<th class="calc">Nota trimestre</th><th></th></tr></thead><tbody>
    ${ests.map(e => `<tr data-fila="${e.id}"><td class="fijo">${esc(e.nombre)}</td>${F.map(x => celda(x, e)).join('')}${F.length ? `<td class="calc" data-pf="${e.id}"></td>` : ''}${S.map(x => celda(x, e)).join('')}${S.length ? `<td class="calc" data-ps="${e.id}"></td>` : ''}<td class="calc fuerte" data-pt="${e.id}"></td><td><button class="sm" data-informe="${e.id}">Informe</button></td></tr>`).join('')}
    </tbody></table></div>
@@ -621,6 +628,113 @@ function vNotas() {
   </div>`;
   ests.forEach(e => pintarFila(e.id));
   pintarRiesgo();
+}
+
+// ---------- NOTAS DESDE EXCEL ----------
+const limpiaNombreArchivo = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ._-]+/g, ' ').replace(/\s+/g, ' ').trim();
+async function guardarExcel(nombre, wb) {
+  const b64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
+  const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  if (window.ZauLinkApp?.guardarArchivo) { window.ZauLinkApp.guardarArchivo(nombre, b64, mime); return; }
+  if (EN_APP) { toast('Actualiza la app de ZauLink para descargar archivos, o descárgala desde la computadora.'); return; }
+  const bin = atob(b64), arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([arr], { type: mime })), a = document.createElement('a');
+  a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast('Plantilla descargada: ' + nombre);
+}
+async function descargarPlantillaNotas() {
+  await cargarXLSX();
+  const c = U.nCurso, a = U.nAsig, t = U.nTri, ests = estDe(c);
+  let acts = actsDe(c, a, t);
+  const ejemplo = !acts.length;
+  const cols = ejemplo ? [{ nombre: 'Lección 1', tipo: 'formativa' }, { nombre: 'Tarea 1', tipo: 'formativa' }, { nombre: 'Prueba', tipo: 'sumativa' }] : acts;
+  const filas = [['Estudiante', ...cols.map(x => x.nombre)], ['Tipo (formativa o sumativa)', ...cols.map(x => x.tipo)],
+    ...ests.map(e => [e.nombre, ...cols.map(x => ejemplo ? '' : (nota(c, x.id, e.id) ?? ''))])];
+  const ws = XLSX.utils.aoa_to_sheet(filas);
+  ws['!cols'] = [{ wch: 42 }, ...cols.map(() => ({ wch: 14 }))];
+  ws['!freeze'] = { xSplit: 1, ySplit: 2 };
+  const ins = XLSX.utils.aoa_to_sheet([
+    ['Cómo usar esta plantilla de notas de ZauLink'], [''],
+    [`Curso: ${curso(c)?.nombre || ''} · Asignatura: ${asignatura(a)?.nombre || ''} · ${t}.º trimestre`], [''],
+    ['1. Escribe las notas (de 0 a 10) debajo de cada actividad. Puedes usar coma o punto para los decimales.'],
+    ['2. No cambies los nombres de los estudiantes: así ZauLink los reconoce.'],
+    ['3. Para agregar una actividad, escribe su nombre en la fila 1 de una columna nueva y en la fila 2 escribe «formativa» o «sumativa».'],
+    ['4. Las casillas vacías no se cambian. Si una actividad ya existe en ZauLink, su nota se actualiza.'],
+    ['5. Guarda el archivo y súbelo en ZauLink → Calificaciones → «Subir plantilla con notas».'],
+  ]);
+  ins['!cols'] = [{ wch: 110 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Notas');
+  XLSX.utils.book_append_sheet(wb, ins, 'Instrucciones');
+  await guardarExcel(limpiaNombreArchivo(`Notas ${curso(c)?.nombre || ''} ${asignatura(a)?.nombre || ''} T${t}`) + '.xlsx', wb);
+}
+
+// Lee el archivo: busca la fila con «Estudiante», la fila opcional «Tipo» y las columnas de actividades
+function leerNotas(filas) {
+  let h = -1, colE = -1;
+  for (let i = 0; i < Math.min(filas.length, 15) && h < 0; i++) (filas[i] || []).forEach((v, j) => { if (h < 0 && /^(estudiante|estudiantes|alumno|nombre|nombres|apellidos y nombres)/.test(norm(v))) { h = i; colE = j; } });
+  if (h < 0) return { error: 'No encontré la columna «Estudiante». Usa la plantilla de ZauLink.' };
+  const cab = filas[h] || [], filaTipo = /^tipo/.test(norm(filas[h + 1]?.[colE])) ? filas[h + 1] : null;
+  const ignorar = /^(promedio|prom|nota trimestre|nota final|total|observacion|n\.?|no\.?|#)/;
+  const actsArch = [];
+  cab.forEach((v, j) => {
+    const nombre = String(v ?? '').trim();
+    if (j <= colE || !nombre || ignorar.test(norm(nombre))) return;
+    const tt = norm(filaTipo?.[j] || '') + ' ' + norm(nombre);
+    const tipo = /sumativ|\[s\]|\(s\)/.test(tt) ? 'sumativa' : 'formativa';
+    actsArch.push({ col: j, nombre: nombre.replace(/\s*[\[(][fs][\])]\s*$/i, '').trim(), tipo });
+  });
+  const porNombre = new Map(estDe(U.nCurso).map(e => [norm(e.nombre), e]));
+  const existentes = actsDe(U.nCurso, U.nAsig, U.nTri);
+  actsArch.forEach(x => { x.existente = existentes.find(a => norm(a.nombre) === norm(x.nombre)) || null; });
+  const notas = [], noEncontrados = [], invalidas = [];
+  for (let i = h + (filaTipo ? 2 : 1); i < filas.length; i++) {
+    const f = filas[i] || [], nombre = String(f[colE] ?? '').trim();
+    if (!nombre) continue;
+    const e = porNombre.get(norm(nombre));
+    const tiene = actsArch.some(x => String(f[x.col] ?? '').trim() !== '');
+    if (!e) { if (tiene) noEncontrados.push(nombre); continue; }
+    actsArch.forEach((x, k) => {
+      const txt = String(f[x.col] ?? '').trim().replace(',', '.'); if (!txt) return;
+      const v = Number(txt);
+      if (!isFinite(v) || v < 0 || v > 10) invalidas.push(`${nombre} · ${x.nombre}: «${String(f[x.col]).trim()}»`);
+      else notas.push({ estId: e.id, k, v: r2(v) });
+    });
+  }
+  return { acts: actsArch, notas, noEncontrados, invalidas };
+}
+function vistaNotasArchivo() {
+  const A = U.nArchivo; if (!A) return '';
+  const r = leerNotas(A.hojas[A.hoja] || []);
+  const hojas = Object.keys(A.hojas);
+  const nuevas = r.acts ? r.acts.filter(x => !x.existente) : [];
+  return `<div class="panel" style="background:var(--card);border:0">
+   <b>${esc(A.nombre)}</b>
+   ${hojas.length > 1 ? `<label>Hoja del archivo<select id="n-hoja">${hojas.map(h => `<option ${h === A.hoja ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select></label>` : ''}
+   ${r.error ? `<p class="nota">${esc(r.error)}</p>` : `
+   <p style="margin:0">Se van a guardar <b>${r.notas.length} notas</b> en ${r.acts.length} actividad${r.acts.length === 1 ? '' : 'es'} de <b>${esc(asignatura(U.nAsig)?.nombre || '')}</b>, ${U.nTri}.º trimestre${nuevas.length ? ` (nuevas: ${nuevas.map(x => esc(x.nombre) + ' · ' + x.tipo).join(', ')})` : ''}.</p>
+   ${r.noEncontrados.length ? `<p class="nota">No encontré en ${esc(curso(U.nCurso)?.nombre || 'el curso')} a: ${r.noEncontrados.slice(0, 8).map(esc).join(', ')}${r.noEncontrados.length > 8 ? '…' : ''}. Sus notas no se guardarán; revisa que el nombre sea igual al de la nómina.</p>` : ''}
+   ${r.invalidas.length ? `<p class="nota">Notas que no son válidas (deben estar entre 0 y 10) y no se guardarán: ${r.invalidas.slice(0, 6).map(esc).join('; ')}${r.invalidas.length > 6 ? '…' : ''}</p>` : ''}
+   <div class="row"><button class="pri" id="n-importar" ${r.notas.length && licenciaOk() ? '' : 'disabled'}>Guardar ${r.notas.length} notas</button><button id="n-cancelar">Cancelar</button></div>`}
+  </div>`;
+}
+async function importarNotas() {
+  const A = U.nArchivo, r = leerNotas(A.hojas[A.hoja] || []), c = U.nCurso;
+  if (r.error || !r.notas.length) return;
+  const nuevas = r.acts.filter(x => !x.existente && r.notas.some(n => r.acts[n.k] === x));
+  if (nuevas.length) {
+    const base = actsDe(c, U.nAsig, U.nTri).length;
+    const creadas = await q(sb.from('actividades').insert(nuevas.map((x, i) => ({ curso_id: c, asignatura_id: U.nAsig, trimestre: U.nTri, tipo: x.tipo, nombre: x.nombre, fecha: iso(new Date()), orden: base + i + 1 }))).select());
+    D.actividades.push(...creadas);
+    nuevas.forEach((x, i) => { x.existente = creadas[i]; });
+  }
+  const filas = r.notas.filter(n => r.acts[n.k].existente).map(n => ({ actividad_id: r.acts[n.k].existente.id, estudiante_id: n.estId, nota: n.v }));
+  for (let i = 0; i < filas.length; i += 400) await q(sb.from('calificaciones').upsert(filas.slice(i, i + 400), { onConflict: 'actividad_id,estudiante_id' }));
+  filas.forEach(f => D.notas[c].set(f.actividad_id + '|' + f.estudiante_id, f.nota));
+  U.nArchivo = null;
+  toast(`✓ ${filas.length} notas guardadas`);
+  vNotas();
+  [...new Set(filas.map(f => f.estudiante_id))].forEach(id => programarAlerta(id, U.nAsig, U.nTri));
 }
 
 function pintarFila(estId) {
@@ -862,8 +976,11 @@ document.addEventListener('click', async ev => {
   if (d.hora && d.t) { const x = exDe(d.t); x.horas = HORAS.filter(h => h === d.hora ? !x.horas.includes(h) : x.horas.includes(h)); vPanel(); return; }
 
   // Calificaciones
-  if (d.ncurso) { U.nCurso = d.ncurso; vNotas(); return; }
-  if (d.ntri) { U.nTri = Number(d.ntri); vNotas(); return; }
+  if (b.id === 'n-plantilla') { b.disabled = true; try { await descargarPlantillaNotas(); } catch (e) { toast(e.message || 'No se pudo crear la plantilla'); } b.disabled = false; return; }
+  if (b.id === 'n-importar') { b.disabled = true; try { await importarNotas(); } catch (e) { toast(errorTxt(e)); b.disabled = false; } return; }
+  if (b.id === 'n-cancelar') { U.nArchivo = null; vNotas(); return; }
+  if (d.ncurso) { U.nCurso = d.ncurso; U.nArchivo = null; vNotas(); return; }
+  if (d.ntri) { U.nTri = Number(d.ntri); vNotas(); return; } // el archivo elegido se aplica al trimestre visible
   if (d.delact) {
     if (U.armado !== 'act' + d.delact) { U.armado = 'act' + d.delact; vNotas(); return; }
     await q(sb.from('actividades').delete().eq('id', d.delact));
@@ -1051,6 +1168,18 @@ document.addEventListener('change', async ev => {
   if (el.dataset.k && el.dataset.t) { exDe(el.dataset.t)[el.dataset.k] = el.value; vPanel(); return; }
   if (id === 'res-curso') { U.resCurso = el.value; vResumen(); return; }
   if (id === 'n-asig') { U.nAsig = el.value; vNotas(); return; }
+  if (id === 'n-hoja') { U.nArchivo.hoja = el.value; vNotas(); return; }
+  if (id === 'n-archivo' && el.files?.[0]) {
+    const f = el.files[0];
+    try {
+      await cargarXLSX();
+      const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+      const hojas = {}; wb.SheetNames.forEach(n => hojas[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' }));
+      const hoja = wb.SheetNames.find(n => !leerNotas(hojas[n]).error) || wb.SheetNames[0];
+      U.nArchivo = { nombre: f.name, hojas, hoja }; vNotas(); app.querySelector('#n-importar,#n-cancelar')?.scrollIntoView({ block: 'center' });
+    } catch (e) { toast(e.message || 'No pude leer ese archivo'); }
+    return;
+  }
   if (el.dataset?.logo && el.files?.[0]) { try { U.fmt[el.dataset.logo] = await leerLogo(el.files[0]); U.fmtCambios = true; vFormatoInforme(); } catch (e) { toast(e.message); } return; }
   if (el.classList?.contains('nota')) { guardarNota(el); return; }
   if (id === 'c-hoja') { U.archivo.hoja = el.value; vCursos(); return; }

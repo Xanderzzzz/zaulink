@@ -192,3 +192,6 @@ tr.recien td{background:light-dark(#eafbf1,#10261b)}
  .nomina td::before{float:none;display:block;width:auto;margin:0 0 2px;font-weight:600;color:var(--ink)}
  .nomina td:last-child::before{display:none}
 }
+
+label.subir{display:grid;gap:6px;font-weight:600}
+label.subir input{min-height:0;padding:8px;font-size:14px;background:light-dark(#fff,#0b0b0b)}

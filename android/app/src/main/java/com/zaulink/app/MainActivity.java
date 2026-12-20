@@ -2,9 +2,13 @@ package com.zaulink.app;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.View;
 import android.view.ViewGroup;
 import android.print.PrintAttributes;
@@ -19,6 +23,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
+
+import java.io.OutputStream;
 
 /**
  * ZauLink para Android: muestra https://www.zaulink.com dentro de la app.
@@ -103,6 +109,33 @@ public class MainActivity extends Activity {
     }
 
     private class Puente {
+        /** Guarda en «Descargas» un archivo creado por la página (por ejemplo, la plantilla de notas). */
+        @JavascriptInterface
+        public void guardarArchivo(String nombre, String base64, String mime) {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT < 29) {
+                    Toast.makeText(MainActivity.this, "Tu Android no permite guardar desde la app. Descarga la plantilla desde la computadora.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                try {
+                    byte[] datos = Base64.decode(base64, Base64.DEFAULT);
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.Downloads.DISPLAY_NAME, nombre);
+                    v.put(MediaStore.Downloads.MIME_TYPE, mime);
+                    v.put(MediaStore.Downloads.IS_PENDING, 1);
+                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                    if (uri == null) throw new Exception("sin destino");
+                    try (OutputStream o = getContentResolver().openOutputStream(uri)) { o.write(datos); }
+                    v.clear();
+                    v.put(MediaStore.Downloads.IS_PENDING, 0);
+                    getContentResolver().update(uri, v, null, null);
+                    Toast.makeText(MainActivity.this, "Guardado en Descargas: " + nombre, Toast.LENGTH_LONG).show();
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "No se pudo guardar el archivo", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
         @JavascriptInterface
         public void imprimir() {
             runOnUiThread(() -> {
