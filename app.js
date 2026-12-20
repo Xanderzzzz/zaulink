@@ -19,7 +19,9 @@ const HORAS = ['1ra','2da','3ra','4ta','5ta','6ta','7ma','8va'].map(h => h + ' h
 const CAMPOS = { fecha_reunion: 'Fecha de la reunión', hora_reunion: 'Hora de la reunión', asignatura: 'Asignatura / módulo', horas: 'Horas de clase' };
 const VARS = ['estudiante','representante','curso','fecha_emision','fecha_reunion','hora_reunion','asignatura','horas','lugar','institucion','firma','promedio','trimestre','umbral','notas'];
 // Datos que se piden al enviar: se detectan solos según los datos usados en el asunto o el mensaje
-const camposDe = t => Object.keys(CAMPOS).filter(k => ((t.asunto || '') + (t.cuerpo || '')).includes('{' + k + '}'));
+// Datos que se piden al enviar: los marcados en la plantilla más los que el mensaje usa
+const usados = t => Object.keys(CAMPOS).filter(k => ((t.asunto || '') + (t.cuerpo || '')).includes('{' + k + '}'));
+const camposDe = t => Object.keys(CAMPOS).filter(k => (t.campos || []).includes(k) || usados(t).includes(k));
 const hash = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
 const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 3500); };
 const correoOk = s => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(String(s || '').trim());
@@ -122,7 +124,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 21;
+const VERSION = 22;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -400,6 +402,10 @@ function vCursos() {
 }
 
 // ---------- PLANTILLAS ----------
+function casillasCampos(t, marcados) {
+  const u = usados(t), m = marcados || t.campos || [];
+  return Object.entries(CAMPOS).map(([k, l]) => { const enMsj = u.includes(k); return `<label${enMsj ? ' class="fijo-msj"' : ''}><input type="checkbox" data-campo="${k}" ${enMsj || m.includes(k) ? 'checked' : ''} ${enMsj ? 'disabled' : ''}>${l}${enMsj ? ' <small>(usado en el mensaje)</small>' : ''}</label>`; }).join('');
+}
 function vPlantillas() {
   if (U.plTab === 'informe') return vFormatoInforme();
   const t = tipo(U.tipoEd);
@@ -414,7 +420,8 @@ function vPlantillas() {
    <label>Asunto<input id="t-asunto" value="${esc(t.asunto)}"></label>
    <label>Mensaje<textarea id="t-cuerpo" rows="16">${esc(t.cuerpo)}</textarea></label>
    <div><b style="font-size:14px">Insertar dato en el mensaje (se coloca donde está el cursor)</b><div class="vars">${VARS.map(v => `<button data-var="${v}">{${v}}</button>`).join('')}</div></div>
-   <p class="sample">Si el mensaje usa {fecha_reunion}, {hora_reunion}, {asignatura} u {horas}, ZauLink los pedirá automáticamente al enviar.</p>
+   <div><b style="font-size:14px">Datos que se piden antes de enviar</b><div class="checks" id="t-campos">${casillasCampos(t)}</div>
+   <p class="sample">Los datos que el mensaje ya usa se marcan solos.</p></div>
    <button class="pri" id="t-guardar" style="justify-self:start">Guardar cambios</button>` : '<p class="vacio">Crea un tipo de comunicado.</p>'}
   </div></div>`;
 }
@@ -1135,7 +1142,7 @@ document.addEventListener('click', async ev => {
   if (b.id === 't-guardar') {
     const t = tipo(U.tipoEd);
     const cambios = { nombre: $('t-nombre').value.trim() || 'Sin nombre', asunto: $('t-asunto').value, cuerpo: $('t-cuerpo').value };
-    cambios.campos = camposDe(cambios);
+    cambios.campos = [...new Set([...[...app.querySelectorAll('[data-campo]')].filter(x => x.checked).map(x => x.dataset.campo), ...usados(cambios)])];
     await q(sb.from('tipos_comunicado').update(cambios).eq('id', t.id)); Object.assign(t, cambios); toast('Plantilla guardada'); vPlantillas(); return;
   }
   if (b.id === 't-borrar') {
@@ -1146,7 +1153,7 @@ document.addEventListener('click', async ev => {
     if (U.armado !== 'reset') { U.armado = 'reset'; vPlantillas(); return; }
     await q(sb.rpc('restaurar_plantillas')); D.tipos = await q(sb.from('tipos_comunicado').select('*').order('orden')); U.armado = ''; U.tipoEd = D.tipos[0]?.id; toast('Plantillas restauradas'); vPlantillas(); return;
   }
-  if (d.var) { const ta = $('t-cuerpo'), ins = `{${d.var}}`, s = ta.selectionStart ?? ta.value.length; ta.value = ta.value.slice(0, s) + ins + ta.value.slice(ta.selectionEnd ?? s); ta.focus(); ta.selectionStart = ta.selectionEnd = s + ins.length; return; }
+  if (d.var) { const ta = $('t-cuerpo'), ins = `{${d.var}}`, s = ta.selectionStart ?? ta.value.length; ta.value = ta.value.slice(0, s) + ins + ta.value.slice(ta.selectionEnd ?? s); ta.focus(); ta.selectionStart = ta.selectionEnd = s + ins.length; ta.dispatchEvent(new Event('input', { bubbles: true })); return; }
 
   // Admin
   if (d.clave) {
@@ -1294,6 +1301,10 @@ document.addEventListener('keydown', ev => {
 });
 document.addEventListener('input', ev => {
   const el = ev.target, dd = el.dataset || {};
+  if ((el.id === 't-cuerpo' || el.id === 't-asunto') && $('t-campos')) {
+    const marcados = [...app.querySelectorAll('[data-campo]')].filter(x => x.checked && !x.disabled).map(x => x.dataset.campo);
+    $('t-campos').innerHTML = casillasCampos({ asunto: $('t-asunto').value, cuerpo: $('t-cuerpo').value }, marcados);
+  }
   if (U.fmt && (dd.fmt || dd.esc || dd.fir || dd.mostrar)) {
     if (dd.fmt) U.fmt[dd.fmt] = el.value;
     if (dd.esc) U.fmt.escala[Number(dd.esc)][dd.k] = el.value;

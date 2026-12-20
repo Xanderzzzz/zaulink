@@ -211,3 +211,6 @@ label.subir input{min-height:0;padding:8px;font-size:14px;background:light-dark(
 #cola-wa button.sm{background:transparent;color:var(--bg);border-color:var(--bg)}
 body:has(#cola-wa) main{padding-bottom:120px}
 body:has(#cola-wa) #toast{bottom:110px}
+
+.checks label.fijo-msj{background:var(--card)}
+.checks label small{color:var(--mute);font-weight:400}
