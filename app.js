@@ -128,7 +128,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 27;
+const VERSION = 28;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -285,6 +285,34 @@ function fila(t, e) {
   </article>`;
 }
 
+// Tarjeta del aviso de bajo rendimiento en Comunicados (usa las notas del estudiante)
+function filaAlertaNotas(e) {
+  const tp = D.tipos.find(x => x.clave === 'alerta_notas'); if (!tp) return '';
+  if (!modulo('calificaciones')) return `<article class="acc acc-pro"><div class="acc-h"><h3>${esc(tp.nombre)} ${CANDADO}</h3></div><p class="sample" style="margin:0">Envía al representante el promedio y las notas del estudiante cuando está bajo la nota mínima.</p><div class="acciones"><button class="sm" data-verpro="1">Disponible en el Plan Pro</button></div></article>`;
+  if (e && !D.notas[e.curso_id]) { cargarNotas(e.curso_id).then(() => U.tab === 'panel' && vPanel()).catch(() => {}); return `<article class="acc"><h3>${esc(tp.nombre)}</h3><p class="sample">Cargando notas…</p></article>`; }
+  const t = U.alTri || U.nTri || 1, aId = D.asignaturas.find(x => x.nombre === U.asig)?.id;
+  const M = e && aId ? mensajeAlerta(e, aId, t) : null, r = M?.r;
+  let nota = '';
+  if (!e) nota = 'Elige un estudiante.';
+  else if (!aId) nota = 'Falta: elige la asignatura arriba.';
+  else if (!r) nota = `No tiene notas en ${asignatura(aId)?.nombre || 'esta asignatura'} en el ${t}.º trimestre.`;
+  else if (!M.correo && !M.tel) nota = 'Este representante no tiene correo ni teléfono.';
+  const ok = e && aId && r && licenciaOk(), al = e && aId ? alertaDe(e.id, aId, t) : null;
+  return `<article class="acc ${U.ultimo === 'alerta' && e ? 'hecho' : ''}">
+   <div class="acc-h"><h3>${esc(tp.nombre)}</h3>${al ? `<span class="badge">ya enviado</span>` : ''}</div>
+   <div class="flds"><div class="fld wide"><b>Trimestre</b><div class="quick">${[1, 2, 3].map(n => `<button data-altri="${n}" aria-pressed="${n === t}">${n}.º</button>`).join('')}</div></div></div>
+   ${r ? `<p style="margin:0">Promedio: <b class="${r.p < umbral() ? 'bajo' : ''}">${f2(r.p)}</b> de 10 (${r.n} nota${r.n > 1 ? 's' : ''})${r.p >= umbral() ? ' · <span class="sample">No está bajo la nota mínima, pero puedes enviarlo igual.</span>' : ''}</p>` : ''}
+   <div class="acciones">
+    <button class="pri" data-alsend="${e?.id || ''}|${aId || ''}|${t}" ${ok && M.correo && U.enviando !== 'alerta' ? '' : 'disabled'}>${U.enviando === 'alerta' ? 'Enviando…' : 'Enviar correo'}</button>
+    <a class="btn wa" data-alertawa="${e?.id || ''}|${aId || ''}|${t}" href="${esc(ok && M.wa || '#')}" target="_blank" rel="noopener" aria-disabled="${!(ok && M.wa)}">WhatsApp</a>
+    <button class="sm" data-ver="alerta">${U.ver === 'alerta' ? 'Ocultar mensaje' : 'Ver mensaje'}</button>
+   </div>
+   ${U.ultimo === 'alerta' && e ? `<p class="okmsg">✓ ${esc(U.ultimoTxt || 'Listo.')}</p>` : ''}
+   ${nota ? `<p class="nota">${esc(nota)}</p>` : ''}
+   ${U.ver === 'alerta' && M && r ? `<pre class="prev">${esc(M.asunto + '\n\n' + M.cuerpo)}</pre>` : ''}
+  </article>`;
+}
+
 function vPanel() {
   const c = curso(U.cursoId), e = alumno();
   const correo = correoOk(e?.correo) ? e.correo.trim() : '', tel = telefono(e?.telefono);
@@ -299,7 +327,7 @@ function vPanel() {
    <p class="sample"><b>Correos de hoy: ${correosHoy()} de ${limiteCorreos()}</b>${esPro() ? '' : ' (plan Básico)'} · WhatsApp sin límite.</p>
    <p class="sample">Toca «Enviar correo» en el comunicado que corresponda; luego, si quieres, «WhatsApp» para enviar el mismo mensaje. Todo queda registrado en el Resumen.</p>
   </div>
-  <div class="acts">${D.tipos.filter(t => t.activo !== false && t.clave !== 'alerta_notas').map(t => fila(t, e)).join('') || '<p class="vacio">No tienes tipos de comunicado. Créalos en «Plantillas».</p>'}</div>
+  <div class="acts">${(D.tipos.filter(t => t.activo !== false && t.clave !== 'alerta_notas').map(t => fila(t, e)).join('') || '<p class="vacio">No tienes tipos de comunicado. Créalos en «Plantillas».</p>') + filaAlertaNotas(e)}</div>
   </section>`;
 }
 
@@ -673,7 +701,7 @@ async function alertaWa(e, asigId, t) {
     const al = await q(sb.from('alertas').insert({ estudiante_id: e.id, asignatura_id: asigId, trimestre: t, promedio: M.r?.p, canal: 'whatsapp', automatica: false }).select().single());
     D.alertas.unshift(al);
   } catch {}
-  setTimeout(() => U.tab === 'notas' && vNotas(), 0);
+  setTimeout(() => { if (U.tab === 'notas') vNotas(); if (U.tab === 'panel') { U.ultimo = 'alerta'; U.ultimoTxt = 'WhatsApp abierto con el mensaje listo.'; vPanel(); } }, 0);
 }
 
 // Avisos listos para WhatsApp: WhatsApp exige que el docente toque «Enviar», así que se ofrecen uno tras otro en una barra
@@ -1135,6 +1163,13 @@ document.addEventListener('click', async ev => {
   // Panel
   if (d.cursel) { U.cursoId = d.cursel; U.estId = null; U.ultimo = null; vPanel(); return; }
   if (d.send) { enviarCorreo(tipo(d.send)); return; }
+  if (d.altri) { U.alTri = Number(d.altri); vPanel(); return; }
+  if (d.alsend) {
+    const [eid, aid, t] = d.alsend.split('|'); U.enviando = 'alerta'; vPanel();
+    try { await enviarAlerta(estudiante(eid), aid, Number(t), false); U.ultimo = 'alerta'; U.ultimoTxt = 'Aviso enviado por correo.' + (telefono(estudiante(eid)?.telefono) ? ' Toca WhatsApp para enviarlo también por ahí.' : ''); }
+    catch (err) { toast(errorTxt(err)); }
+    U.enviando = null; vPanel(); return;
+  }
   if (d.wa) { if (b.getAttribute('aria-disabled') === 'true') { ev.preventDefault(); return; } registrarWa(tipo(d.wa)); return; }
   if (d.ver) { U.ver = U.ver === d.ver ? null : d.ver; vPanel(); return; }
   if (d.dia && d.t) { exDe(d.t).fecha_reunion = diaRapido(d.dia); vPanel(); return; }
