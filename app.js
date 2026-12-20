@@ -106,7 +106,8 @@ const licenciaOk = () => { const p = D.perfil; if (!p || !p.activo) return false
 const esPro = () => D.perfil?.rol === 'admin' || D.perfil?.plan === 'pro';
 const modulo = m => esPro(); // todas las funciones extra dependen del plan
 const NOMBRE_PLAN = { basico: 'Básico', pro: 'Pro' };
-const limiteCorreos = () => esPro() ? (LIMITES?.pro || 80) : (LIMITES?.basico || 25);
+const gmailActivo = () => !!(U.correo?.conectado && U.correo?.activo);
+const limiteCorreos = () => gmailActivo() ? (LIMITES?.gmail || 150) : esPro() ? (LIMITES?.pro || 80) : (LIMITES?.basico || 25);
 const correosHoy = () => { const h = iso(new Date()); return D.coms.filter(c => c.canal === 'correo' && iso(new Date(c.creado)) === h).length; };
 const CANDADO = '<svg class="candado-ico" viewBox="0 0 24 24" aria-label="bloqueado"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 0 1 6 0v3z"/></svg>';
 const esAdmin = () => D.perfil?.rol === 'admin';
@@ -159,7 +160,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 39;
+const VERSION = 40;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -167,10 +168,14 @@ async function revisarVersion() {
     if (v && v !== VERSION && !document.querySelector('input:focus,textarea:focus')) location.reload();
   } catch {}
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { revisarVersion(); if (sb && sesion) { tokenVigente(false).catch(() => {}); refrescarPerfil(); } } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { revisarVersion(); if (sb && sesion) { tokenVigente(false).catch(() => {}); refrescarPerfil(); if (U.correo?.disponible) cargarCorreo().then(() => { if (U.tab === 'perfil' && !document.querySelector('input:focus,textarea:focus')) vPerfil(); }); } } });
 setInterval(revisarVersion, 10 * 60 * 1000);
 
 // Si el administrador cambia el plan o la licencia, se aplica al volver a la app
+// Estado del Gmail conectado (se consulta al servidor; nunca se ve el permiso guardado)
+async function cargarCorreo() {
+  try { U.correo = await api('/api/gmail', { accion: 'estado' }); } catch { U.correo = U.correo || null; }
+}
 async function refrescarPerfil() {
   if (!D.perfil) return;
   const { data } = await sb.from('perfiles').select('*').eq('id', D.perfil.id).single();
@@ -216,7 +221,13 @@ async function cargarTodo() {
       sb.from('plantillas_word').select('id,nombre,activa,creado').limit(1).then(r => r.data?.[0] || null, () => null),
     ]);
     Object.assign(D, { perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word, notas: {} });
-    await cargarConvs();
+    await Promise.all([cargarConvs(), cargarCorreo()]);
+    const qs = new URLSearchParams(location.search);
+    if (qs.get('correo')) {
+      const est = qs.get('correo'), m = qs.get('m') || '';
+      toast(est === 'ok' ? `Gmail conectado: ${m}. Tus correos saldrán desde ahí.` : est === 'cancelado' ? 'No se conectó Gmail: ' + m : m || 'No se pudo conectar Gmail');
+      U.tab = 'perfil'; history.replaceState(null, '', location.pathname);
+    }
     U.cursoId = curso(U.cursoId) ? U.cursoId : cursos[0]?.id || null;
     U.curEd = curso(U.curEd) ? U.curEd : cursos[0]?.id || null;
     U.resCurso = curso(U.resCurso) ? U.resCurso : cursos[0]?.id || null;
@@ -363,7 +374,7 @@ function vPanel() {
    <label>Asignatura / módulo<select id="p-asig"><option value="">${D.asignaturas.length ? 'Elige la asignatura' : 'Agrega asignaturas en «Cursos y estudiantes»'}</option>${D.asignaturas.map(a => `<option ${a.nombre === U.asig ? 'selected' : ''}>${esc(a.nombre)}</option>`).join('')}</select></label>
    <div class="contacto">${e ? `<span><b>Representante:</b> ${esc(e.representante || 'sin registrar')}</span><span><b>Correo:</b> ${esc(correo || 'sin registrar')}</span><span><b>WhatsApp:</b> ${esc(tel ? '+' + tel : 'sin registrar')}</span>` : '<span>Elige un estudiante para ver los datos de su representante.</span>'}</div>
    ${verCPP() && convPendientes().length ? `<button class="conv-aviso" data-convir="1">🖨 ${convPendientes().length} convocatoria${convPendientes().length === 1 ? '' : 's'} por imprimir · Ver e imprimir</button>` : ''}
-   <p class="sample"><b>Correos de hoy: ${correosHoy()} de ${limiteCorreos()}</b>${esPro() ? '' : ' (plan Básico)'} · WhatsApp sin límite.</p>
+   <p class="sample">${gmailActivo() ? `Se envían desde tu Gmail (${esc(U.correo.email)}) · ` : ''}<b>Correos de hoy: ${correosHoy()} de ${limiteCorreos()}</b>${esPro() || gmailActivo() ? '' : ' (plan Básico)'} · WhatsApp sin límite.</p>
    <p class="sample">Toca «Enviar correo» en el comunicado que corresponda; luego, si quieres, «WhatsApp» para enviar el mismo mensaje. Todo queda registrado en el Resumen.</p>
   </div>
   <div class="acts">${(D.tipos.filter(t => t.activo !== false && t.clave !== 'alerta_notas').map(t => fila(t, e)).join('') || '<p class="vacio">No tienes tipos de comunicado. Créalos en «Plantillas».</p>') + filaAlertaNotas(e)}</div>
@@ -379,7 +390,8 @@ async function enviarCorreo(t) {
     U.enviados[M.h] = 1;
     if (!r.repetido) D.coms.unshift({ id: 'tmp' + Date.now(), estudiante_id: e.id, curso_id: e.curso_id, tipo_id: t.id, tipo_nombre: t.nombre, canal: 'correo', destino: r.destino, creado: new Date().toISOString() });
     if (!r.repetido) await agregarConv(t, e, true);
-    U.ultimo = t.id; U.ultimoTxt = r.repetido ? 'Ya se había enviado hace poco; no se repitió.' : `Correo enviado a ${r.destino}.` + (M.tel ? ' Toca WhatsApp para enviarlo también por ahí.' : '');
+    U.ultimo = t.id; U.ultimoTxt = r.repetido ? 'Ya se había enviado hace poco; no se repitió.' : `Correo enviado a ${r.destino}${r.via === 'gmail' ? ' desde tu Gmail' : ''}.` + (M.tel ? ' Toca WhatsApp para enviarlo también por ahí.' : '');
+    if (r.aviso) { toast(r.aviso); cargarCorreo(); }
     toast(r.repetido ? 'Ya estaba enviado' : `Enviado · ${t.nombre}: ${conteo(e.id, t.id)} en total`);
   } catch (err) {
     toast(errorTxt(err));
@@ -654,6 +666,26 @@ async function guardarFirma(cambios) {
   catch (e) { toast(/firma|schema cache/i.test(String(e?.message)) ? 'Falta activar la firma: ejecuta en Supabase el archivo 09_firma.sql' : errorTxt(e)); return false; }
 }
 
+function panelGmail() {
+  const c = U.correo; if (!c?.disponible) return '';
+  let cuerpo;
+  if (c.falta_sql) cuerpo = '<p class="nota">Falta activar esta opción: el administrador debe ejecutar en Supabase el archivo 10_correo_propio.sql.</p>';
+  else if (!c.conectado) cuerpo = `<p style="margin:0">Conecta tu Gmail y tus comunicados saldrán <b>desde tu propia cuenta</b>: el representante te ve como remitente, te responde directo y cada correo queda en tu carpeta <b>Enviados</b>.</p>
+   <p class="sample" style="margin:0">ZauLink solo pide permiso para <b>enviar</b> correos: no puede leer, borrar ni ver tus mensajes. Puedes desconectarlo cuando quieras.</p>
+   <details><summary>Qué vas a ver en Google</summary><ol class="sample">
+    <li>Elige tu cuenta de Gmail.</li>
+    <li>Si aparece «Google no verificó esta app», toca <b>Configuración avanzada</b> y luego <b>Ir a zaulink.com</b>. (Sale mientras Google revisa ZauLink.)</li>
+    <li>Marca la casilla <b>«Enviar correo electrónico en tu nombre»</b> y toca <b>Continuar</b>.</li>
+    <li>Vuelves a ZauLink con tu Gmail conectado.${EN_APP ? ' Si se abrió el navegador, regresa a la app.' : ''}</li></ol></details>
+   <button class="pri" id="gm-conectar" style="justify-self:start">Conectar mi Gmail</button>`;
+  else cuerpo = `<p style="margin:0">Conectado: <b>${esc(c.email)}</b></p>
+   ${c.error ? `<p class="nota">${esc(c.error)}</p><button class="pri" id="gm-conectar" style="justify-self:start">Volver a conectar</button>` : `
+   <label class="check"><input type="checkbox" id="gm-activo" ${c.activo ? 'checked' : ''}> Enviar mis comunicados desde este Gmail</label>
+   <p class="sample" style="margin:0">${c.activo ? `Hasta ${LIMITES?.gmail || 150} correos al día. Quedan guardados en tus «Enviados».` : 'En pausa: los correos salen desde ZauLink (avisos@zaulink.com).'}</p>`}
+   <button class="sm" id="gm-desconectar" style="justify-self:start">Desconectar Gmail</button>`;
+  return `<div class="panel" id="panel-gmail"><h2>Enviar desde mi Gmail</h2>${cuerpo}</div>`;
+}
+
 function vPerfil() {
   const p = D.perfil;
   app.innerHTML = avisoLicencia() + `<div class="two">
@@ -686,7 +718,8 @@ function vPerfil() {
    <h2>Cambiar contraseña</h2>
    <label>Nueva contraseña (mínimo 8 caracteres)<input id="pf-clave" type="password" autocomplete="new-password" minlength="8"></label>
    <button style="justify-self:start">Cambiar contraseña</button>
-  </form></div>`;
+  </form>
+  ${panelGmail()}</div>`;
 }
 
 // ---------- ADMIN ----------
@@ -1747,7 +1780,7 @@ document.addEventListener('click', async ev => {
   const b = ev.target.closest('button,a'); if (!b) return;
   const d = b.dataset;
   const armados = ['c-borrar', 't-borrar', 't-reset', 'fmt-base', 'w-quitar'];
-  if (U.armado && !armados.includes(b.id) && !d.dele && !d.delact && !d.delasig && !d.convanular) U.armado = '';
+  if (U.armado && !armados.includes(b.id) && !d.dele && !d.delact && !d.delasig && !d.convanular && b.id !== 'gm-desconectar') U.armado = '';
   if (b.id === 'salir') { await sb?.auth.signOut(); Object.assign(U, { estId: null, ex: {}, enviados: {}, ultimo: null, admin: null, tab: 'panel' }); colaWa.length = 0; pintarColaWa(); vLogin(); return; }
   if (b.id === 'reintentar') { cargarTodo(); return; }
   if (d.tab) { U.tab = d.tab; U.claveNueva = null; if (d.tab === 'admin') U.admin = null; render(); scrollTo(0, 0); return; }
@@ -1805,6 +1838,17 @@ document.addEventListener('click', async ev => {
 
   // Formato del informe
   if (d.pltab) { U.plTab = d.pltab; vPlantillas(); scrollTo(0, 0); return; }
+  if (b.id === 'gm-conectar') {
+    b.disabled = true; b.textContent = 'Abriendo Google…';
+    try { const r = await api('/api/gmail', { accion: 'conectar', app: EN_APP }); location.href = r.url; } catch (e) { toast(errorTxt(e)); b.disabled = false; b.textContent = 'Conectar mi Gmail'; }
+    return;
+  }
+  if (b.id === 'gm-desconectar') {
+    if (U.armado !== 'gm') { U.armado = 'gm'; b.textContent = '¿Seguro? Toca otra vez'; return; }
+    U.armado = '';
+    try { await api('/api/gmail', { accion: 'desconectar' }); await cargarCorreo(); toast('Gmail desconectado'); } catch (e) { toast(errorTxt(e)); }
+    vPerfil(); return;
+  }
   if (b.id === 'pf-quitarfirma') { if (await guardarFirma({ firma_img: null, usar_firma: false })) toast('Firma quitada'); vPerfil(); return; }
   if (d.cppsub) { U.cppSub = d.cppsub; U.convOtra = null; vCPP(); return; }
   if (d.convir) { U.tab = 'plantillas'; U.plTab = 'cpp'; U.cppSub = 'conv'; U.convOtra = null; render(); scrollTo(0, 0); return; }
@@ -2031,6 +2075,7 @@ document.addEventListener('change', async ev => {
     try { const img = await procesarFirma(el.files[0]); if (await guardarFirma({ firma_img: img, usar_firma: true })) toast('Firma guardada'); } catch (e) { toast(e.message); }
     vPerfil(); return;
   }
+  if (id === 'gm-activo') { try { await api('/api/gmail', { accion: 'pausar', activo: el.checked }); U.correo.activo = el.checked; toast(el.checked ? 'Tus correos saldrán desde tu Gmail' : 'En pausa: los correos salen desde ZauLink'); } catch (e) { toast(errorTxt(e)); } vPerfil(); return; }
   if (id === 'pf-usarfirma') { await guardarFirma({ usar_firma: el.checked }); vPerfil(); return; }
   if (id === 'cpp-jornada') { U.cpp.jornada = el.value; lsSet('jornada', el.value); return; }
   if (id === 'cpp-fecha') { U.cpp.fecha = el.value || iso(new Date()); return; }

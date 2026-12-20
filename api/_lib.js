@@ -1,5 +1,6 @@
 // Utilidades compartidas por las funciones del servidor (no es un endpoint).
 import { createClient } from '@supabase/supabase-js';
+import crypto from 'node:crypto';
 
 export const env = (k, def = '') => (process.env[k] ?? def).toString().trim().replace(/^["']+|["']+$/g, '').trim();
 
@@ -70,3 +71,28 @@ export function licenciaVigente(perfil) {
 }
 
 export const correoValido = s => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(String(s || '').trim());
+
+// ---- Cifrado de los permisos de correo (AES-256-GCM). La clave se deriva de la clave secreta de Supabase. ----
+const llave = etiqueta => crypto.createHash('sha256').update('zaulink|' + etiqueta + '|' + clave('SUPABASE_SERVICE_ROLE_KEY')).digest();
+export function cifrar(texto) {
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', llave('correo'), iv);
+  const enc = Buffer.concat([c.update(String(texto), 'utf8'), c.final()]);
+  return [iv, c.getAuthTag(), enc].map(b => b.toString('base64url')).join('.');
+}
+export function descifrar(s) {
+  const [iv, tag, enc] = String(s).split('.').map(x => Buffer.from(x, 'base64url'));
+  const d = crypto.createDecipheriv('aes-256-gcm', llave('correo'), iv); d.setAuthTag(tag);
+  return Buffer.concat([d.update(enc), d.final()]).toString('utf8');
+}
+// Estado firmado para el viaje de ida y vuelta a Google (evita que alguien conecte su Gmail a otra cuenta)
+export function firmar(obj) {
+  const p = Buffer.from(JSON.stringify(obj)).toString('base64url');
+  return p + '.' + crypto.createHmac('sha256', llave('estado')).update(p).digest('base64url');
+}
+export function verificarFirma(s) {
+  const [p, f] = String(s || '').split('.');
+  if (!p || !f) return null;
+  const ok = crypto.createHmac('sha256', llave('estado')).update(p).digest('base64url');
+  if (f.length !== ok.length || !crypto.timingSafeEqual(Buffer.from(f), Buffer.from(ok))) return null;
+  try { return JSON.parse(Buffer.from(p, 'base64url').toString('utf8')); } catch { return null; }
+}

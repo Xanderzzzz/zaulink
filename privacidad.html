@@ -65,11 +65,21 @@
   <ul>
     <li><b>Supabase:</b> base de datos e inicio de sesión.</li>
     <li><b>Vercel:</b> alojamiento del sitio web.</li>
-    <li><b>Resend:</b> envío de los correos que el docente solicita.</li>
+    <li><b>Resend:</b> envío de los correos que el docente solicita (cuando no conectó su propio Gmail).</li>
+    <li><b>Google (Gmail):</b> solo si el docente conecta su cuenta, para enviar sus comunicados desde ella.</li>
     <li><b>Cloudflare:</b> dominio y reenvío de correos de soporte.</li>
   </ul>
   <p>Algunos de estos servicios pueden almacenar los datos fuera del Ecuador, con medidas de seguridad adecuadas.
   Los mensajes de WhatsApp los envía el propio docente desde su aplicación de WhatsApp; ZauLink no tiene acceso a esas conversaciones.</p>
+
+  <h2 id="gmail">5.1. Envío desde el Gmail del docente</h2>
+  <p>Si el docente lo decide, puede conectar su cuenta de Gmail para que sus comunicados salgan desde su propio correo. Para eso ZauLink pide a Google un único permiso: <b>enviar correos en su nombre</b> (<i>gmail.send</i>) y su dirección de correo.</p>
+  <ul>
+    <li>ZauLink <b>no puede leer, buscar, modificar ni borrar</b> los correos del docente; solo envía los comunicados que el propio docente ordena enviar desde la plataforma.</li>
+    <li>El permiso de Google se guarda <b>cifrado</b> en nuestro servidor y no se comparte con nadie.</li>
+    <li>El docente puede desconectar su Gmail en cualquier momento desde «Mi perfil» o en <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>; al desconectarlo, borramos el permiso.</li>
+    <li>El uso que ZauLink hace de la información recibida de las API de Google cumple la <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Datos del Usuario de los Servicios de API de Google</a>, incluidos los requisitos de Uso Limitado. No usamos esos datos para publicidad ni para entrenar modelos de inteligencia artificial, y no los transferimos a terceros.</li>
+  </ul>
 
   <h2>6. Seguridad</h2>
   <ul>
