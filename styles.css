@@ -214,3 +214,10 @@ body:has(#cola-wa) #toast{bottom:110px}
 
 .checks label.fijo-msj{background:var(--card)}
 .checks label small{color:var(--mute);font-weight:400}
+
+/* Reporte de novedades */
+.reporte .rep-est{border-top:1px solid var(--line);padding-top:10px;display:grid;gap:6px}
+.reporte .rep-est h3{font-size:17px}
+.reporte .rep-est p{margin:0}
+.reporte table{font-size:14px}
+@media print{.reporte .rep-est{break-inside:avoid}.reporte .res td:first-child{min-width:0}}

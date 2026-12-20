@@ -128,7 +128,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 24;
+const VERSION = 25;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -228,7 +228,7 @@ function render() {
   $('quien').textContent = (D.perfil.nombre || D.perfil.email || '') + (esAdmin() ? ' · administrador' : '');
   const tabs = esAdmin() ? [...TABS, ['admin', 'Docentes']] : TABS;
   $('nav').innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}" aria-current="${U.tab === k}">${l}${k === 'notas' && !modulo('calificaciones') ? ' ' + CANDADO : ''}</button>`).join('') + '<button id="salir">Salir</button>';
-  ({ panel: vPanel, notas: vNotas, informe: vInforme, resumen: vResumen, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin }[U.tab] || vPanel)();
+  ({ panel: vPanel, notas: vNotas, informe: vInforme, reporte: vReporte, resumen: vResumen, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin }[U.tab] || vPanel)();
 }
 const avisoLicencia = () => licenciaOk() ? '' : `<div class="aviso mal"><span><b>Tu licencia no está activa${D.perfil.licencia_hasta ? ' (venció el ' + esc(fechaCorta(D.perfil.licencia_hasta)) + ')' : ''}.</b> Puedes ver tus datos, pero no enviar ni modificar. Comunícate con tu proveedor de ZauLink para renovarla.</span></div>`;
 
@@ -346,12 +346,51 @@ function vResumen() {
   <div class="panel side"><h2>Resumen</h2>
    <label>Curso / paralelo<select id="res-curso">${D.cursos.map(x => `<option value="${x.id}" ${x.id === U.resCurso ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
    <p style="margin:0;font-size:40px;font-family:'Space Grotesk';font-weight:700;line-height:1">${totCurso}</p>
-   <p style="margin:0">comunicados registrados en este curso. En verde, los casos repetidos (2 o más del mismo tipo).</p></div>
+   <p style="margin:0">comunicados registrados en este curso. En verde, los casos repetidos (2 o más del mismo tipo).</p>
+   <div class="grid1" style="margin-top:8px">
+    <b class="lbl">Reporte en PDF</b>
+    <div class="row"><label style="flex:1 1 130px">Desde<input type="date" id="rep-desde" value="${esc(U.repDesde || '')}"></label><label style="flex:1 1 130px">Hasta<input type="date" id="rep-hasta" value="${esc(U.repHasta || '')}"></label></div>
+    <button class="pri" id="rep-generar">Generar PDF de novedades</button>
+    <p class="sample">Deja las fechas vacías para incluir todo.</p>
+   </div></div>
   <div class="panel"><h2>Novedades por estudiante</h2>
    <div class="scroll"><table class="res"><thead><tr><th>Estudiante</th>${D.tipos.map(t => `<th>${esc(t.nombre)}</th>`).join('')}<th>Total</th></tr></thead><tbody>${rows || `<tr><td colspan="${D.tipos.length + 2}" class="vacio">Sin estudiantes.</td></tr>`}</tbody></table></div>
    <h2 style="margin-top:12px">Historial reciente</h2>
    ${hist ? `<ul class="hist">${hist}</ul>` : '<p class="vacio">Todavía no hay comunicados registrados.</p>'}
   </div></div>`;
+}
+
+// Reporte de novedades del curso (para imprimir o guardar en PDF)
+function vReporte() {
+  const c = curso(U.resCurso);
+  if (!c) { U.tab = 'resumen'; return render(); }
+  const p = D.perfil, F = formato(), desde = U.repDesde || '', hasta = U.repHasta || '';
+  const enRango = h => { const d = iso(new Date(h.creado)); return (!desde || d >= desde) && (!hasta || d <= hasta); };
+  const coms = D.coms.filter(h => h.curso_id === c.id && enRango(h));
+  const nombreTipo = h => tipo(h.tipo_id)?.nombre || h.tipo_nombre || 'Comunicado';
+  const tipos = [...new Set(coms.map(nombreTipo))];
+  const ests = estDe(c.id);
+  const de = e => coms.filter(h => h.estudiante_id === e.id);
+  const conNov = ests.filter(e => de(e).length);
+  const fecha = h => { const d = new Date(h.creado); return `${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)} ${d.getFullYear()}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const rango = desde || hasta ? `Del ${desde ? fechaCorta(desde) : 'inicio'} al ${hasta ? fechaCorta(hasta) : fechaCorta(iso(new Date()))}` : 'Todo el periodo registrado';
+  app.innerHTML = `<div class="noprint row" style="margin-bottom:14px"><button data-volverres="1">← Volver</button><button class="pri" id="rep-imprimir">Imprimir o guardar PDF</button></div>
+  <article class="informe reporte">
+   <header class="inf-cab">
+    ${F.logo ? `<img class="inf-logo" src="${esc(F.logo)}" alt="">` : ''}
+    <div class="inf-centro">${p.institucion ? `<div class="inf-inst">${esc(p.institucion)}</div>` : ''}<h1>Reporte de novedades por estudiante</h1><div class="sample">${esc(rango)} · Emitido el ${esc(fechaLarga())}</div></div>
+    ${F.logo2 ? `<img class="inf-logo" src="${esc(F.logo2)}" alt="">` : (!F.logo ? '<div class="marca">Zau<span>Link</span></div>' : '')}
+   </header>
+   <dl class="inf-datos"><div><dt>Curso</dt><dd>${esc(c.nombre)}</dd></div><div><dt>Docente</dt><dd>${esc(p.nombre || '')}</dd></div><div><dt>Estudiantes con novedades</dt><dd>${conNov.length} de ${ests.length}</dd></div><div><dt>Total de comunicados</dt><dd>${coms.length}</dd></div></dl>
+   <h2>Cuadro general</h2>
+   ${tipos.length ? `<div class="scroll"><table class="res"><thead><tr><th>Estudiante</th>${tipos.map(t => `<th>${esc(t)}</th>`).join('')}<th>Total</th></tr></thead><tbody>
+   ${ests.map(e => { const l = de(e); return `<tr><td>${esc(e.nombre)}</td>${tipos.map(t => { const n = l.filter(h => nombreTipo(h) === t).length; return `<td class="n ${n >= 2 ? 'hi' : ''}">${n || ''}</td>`; }).join('')}<td class="n"><b>${l.length || ''}</b></td></tr>`; }).join('')}
+   </tbody></table></div>` : '<p class="vacio">No hay comunicados registrados en estas fechas.</p>'}
+   ${conNov.length ? `<h2>Detalle por estudiante</h2>
+   ${conNov.map(e => `<section class="rep-est"><h3>${esc(e.nombre)}</h3><p class="sample">Representante: ${esc(e.representante || '—')} · ${de(e).length} comunicado${de(e).length > 1 ? 's' : ''}</p>
+     <table><thead><tr><th>Fecha</th><th>Tipo de comunicado</th><th>Medio</th></tr></thead><tbody>${de(e).slice().sort((x, y) => String(x.creado).localeCompare(String(y.creado))).map(h => `<tr><td>${esc(fecha(h))}</td><td>${esc(nombreTipo(h))}</td><td>${h.canal === 'whatsapp' ? 'WhatsApp' : 'Correo'}</td></tr>`).join('')}</tbody></table></section>`).join('')}` : ''}
+   <div class="inf-firmas"><div class="inf-firma"><div class="linea"></div><div><b>${multilinea(p.firma || p.nombre || '')}</b></div></div></div>
+  </article>`;
 }
 
 // ---------- CURSOS Y ESTUDIANTES ----------
@@ -1082,6 +1121,9 @@ document.addEventListener('click', async ev => {
   if (d.alerta) { const [eid, aid, t] = d.alerta.split('|'); b.disabled = true; try { await enviarAlerta(estudiante(eid), aid, Number(t), false); } catch (err) { toast(errorTxt(err)); } pintarRiesgo(); return; }
   if (d.alertawa) { if (b.getAttribute('aria-disabled') === 'true') { ev.preventDefault(); return; } const [eid, aid, t] = d.alertawa.split('|'); alertaWa(estudiante(eid), aid, Number(t)); return; }
   if (d.informe) { abrirInforme(d.informe); return; }
+  if (b.id === 'rep-generar') { U.repDesde = $('rep-desde').value; U.repHasta = $('rep-hasta').value; if (U.repDesde && U.repHasta && U.repDesde > U.repHasta) { toast('La fecha «Desde» debe ser anterior a «Hasta»'); return; } U.tab = 'reporte'; render(); scrollTo(0, 0); return; }
+  if (d.volverres) { U.tab = 'resumen'; render(); return; }
+  if (b.id === 'rep-imprimir') { if (window.ZauLinkApp?.imprimir) window.ZauLinkApp.imprimir(); else window.print(); return; }
   if (d.colawa) { const x = colaWa.shift(); if (x) alertaWa(estudiante(x.estId), x.a, x.t); setTimeout(pintarColaWa, 0); return; }
   if (d.colaomitir) { colaWa.shift(); pintarColaWa(); return; }
 
