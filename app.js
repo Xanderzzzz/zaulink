@@ -160,7 +160,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 41;
+const VERSION = 42;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -219,7 +219,7 @@ async function cargarTodo() {
       todo(() => sb.from('comunicados').select('id,estudiante_id,curso_id,tipo_id,tipo_nombre,canal,destino,creado').order('creado', { ascending: false })),
       todo(() => sb.from('actividades').select('*').order('creado')).catch(() => []),
       todo(() => sb.from('alertas').select('*').order('creado', { ascending: false })).catch(() => []),
-      sb.from('plantillas_word').select('id,nombre,activa,creado').limit(1).then(r => r.data?.[0] || null, () => null),
+      Promise.resolve(null),   // (el Word institucional general se retiró; ahora hay formatos personalizados por institución)
     ]);
     Object.assign(D, { perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word, notas: {} });
     await cargarConvs();
@@ -912,7 +912,7 @@ function programarAlerta(estId, a, t) {
   }, 2500);
 }
 
-const PRO_ITEMS = ['Calificaciones por trimestre, con evaluación formativa y sumativa', 'Plantilla de notas en Excel para descargar y subir', 'Estudiantes en riesgo y aviso de bajo rendimiento al representante (correo y WhatsApp)', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas', 'Crear tus propios tipos de comunicado', 'PDF de novedades de todos los estudiantes de una vez, uno por página', 'Más correos por día', 'Informes en el Word oficial de tu institución'];
+const PRO_ITEMS = ['Calificaciones por trimestre, con evaluación formativa y sumativa', 'Plantilla de notas en Excel para descargar y subir', 'Estudiantes en riesgo y aviso de bajo rendimiento al representante (correo y WhatsApp)', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas', 'Crear tus propios tipos de comunicado', 'PDF de novedades de todos los estudiantes de una vez, uno por página', 'Más correos por día'];
 const MOD_INFO = {
   calificaciones: { titulo: 'Calificaciones es parte del Plan Pro' },
   tipos: { titulo: 'Crear nuevos tipos de comunicado es parte del Plan Pro' },
@@ -1740,7 +1740,7 @@ async function plantillaWordB64() {
   if (!D.word.archivo) { const r = await q(sb.from('plantillas_word').select('archivo').eq('id', D.word.id).single()); D.word.archivo = r.archivo; }
   return D.word.archivo;
 }
-const usaWord = () => modulo('word') && D.word && D.word.activa;
+const usaWord = () => false;   // opción «Usar el Word de mi institución» retirada
 
 async function descargarB64(nombre, b64, mime) {
   if (window.ZauLinkApp?.guardarArchivo) { window.ZauLinkApp.guardarArchivo(nombre, b64, mime); return; }
@@ -1782,6 +1782,9 @@ async function subirWord(file) {
   D.word = { ...r, archivo: b64 };
 }
 function seccionWord() {
+  return '';
+}
+function seccionWordAnterior() {
   const W = D.word;
   return `<div class="word-box">
    <b class="lbl">Usar el Word de mi institución</b>
