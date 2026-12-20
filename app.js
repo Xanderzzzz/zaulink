@@ -159,7 +159,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 33;
+const VERSION = 34;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -871,6 +871,7 @@ async function cppAutollenar() {
   if (nota) anx.push(`Registro de calificaciones de ${a} del ${nota.t}.º trimestre.`);
   if (s.motivos.m_inasistencia) anx.push('Registro de asistencia.');
   if (s.motivos.m_disciplina) anx.push('Registro anecdótico.');
+  if (s.fotos?.length) anx.push(lineaFotos(s.fotos.length));
   s.anexos = anx.map((x, i) => `${i + 1}. ${x}`).join('\n');
 }
 function cppTextoAcciones(e, coms) {
@@ -894,8 +895,58 @@ async function cppWord() {
   if (!U.cpp.est) throw new Error('Elige un estudiante.');
   await cargarWordLibs();
   if (!cppPlantilla) { const r = await fetch(CPP_ARCHIVO, { cache: 'no-cache' }); if (!r.ok) throw new Error('No se pudo cargar el formato. Revisa tu internet.'); cppPlantilla = bytesAb64(await r.arrayBuffer()); }
-  return rellenarWord(cppPlantilla, cppDatos());
+  return agregarFotosWord(rellenarWord(cppPlantilla, cppDatos()), U.cpp.fotos);
 }
+// ---- Fotos de evidencia (anexos): se reducen en el celular y se agregan al final del Word ----
+const CPP_MAX_FOTOS = 8;
+function reducirFoto(file) {
+  return new Promise((ok, mal) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url); ok({ nombre: file.name, w, h, b64: cv.toDataURL('image/jpeg', 0.82).split(',')[1], desc: '' });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); mal(new Error(`No se pudo leer «${file.name}». Usa fotos JPG o PNG.`)); };
+    img.src = url;
+  });
+}
+const lineaFotos = n => `Fotografías de evidencia adjuntas (${n}), en las páginas siguientes.`;
+function cppActualizarLineaFotos() {
+  const s = U.cpp, n = s.fotos?.length || 0;
+  let l = (s.anexos ? s.anexos.split('\n') : []).filter(x => !/Fotografías de evidencia adjuntas \(\d+\)/.test(x));
+  l = l.map(x => x.replace(/^\d+\.\s*/, '')).filter(x => x.trim());
+  if (n) l.push(lineaFotos(n));
+  s.anexos = l.map((x, i) => `${i + 1}. ${x}`).join('\n');
+  if ($('cpp-anexos')) $('cpp-anexos').value = s.anexos;
+}
+const xmlEsc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function agregarFotosWord(b64, fotos) {
+  if (!fotos?.length) return b64;
+  const zip = new PizZip(b64aBytes(b64)), rels = 'word/_rels/document.xml.rels';
+  let r = zip.file(rels).asText(), d = zip.file('word/document.xml').asText(), ct = zip.file('[Content_Types].xml').asText();
+  if (!/Extension="jpeg"/i.test(ct)) { ct = ct.replace('<Default ', '<Default Extension="jpeg" ContentType="image/jpeg"/><Default '); zip.file('[Content_Types].xml', ct); }
+  const MAXW = 5120640, MAXH = 3474720;   // 5,6 × 3,8 pulgadas: dos fotos por página
+  const fuente = '<w:rFonts w:ascii="Cambria" w:hAnsi="Cambria"/>';
+  let cuerpo = `<w:p><w:r><w:br w:type="page"/></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr>${fuente}<w:b/></w:rPr><w:t>ANEXOS: EVIDENCIAS</w:t></w:r></w:p>`;
+  fotos.forEach((f, i) => {
+    const id = 'rIdZlFoto' + (i + 1), nombre = `media/zl_anexo${i + 1}.jpeg`;
+    zip.file('word/' + nombre, b64aBytes(f.b64));
+    r = r.replace('</Relationships>', `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${nombre}"/></Relationships>`);
+    let cx = MAXW, cy = Math.round(MAXW * f.h / f.w); if (cy > MAXH) { cy = MAXH; cx = Math.round(MAXH * f.w / f.h); }
+    const n = 900 + i;
+    cuerpo += `<w:p><w:pPr><w:spacing w:before="240" w:after="60"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="Anexo ${i + 1}"/>`
+      + `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">`
+      + `<pic:nvPicPr><pic:cNvPr id="${n}" name="anexo${i + 1}.jpeg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>`
+      + `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+      + `<w:p><w:pPr><w:spacing w:after="120"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr>${fuente}<w:sz w:val="20"/></w:rPr><w:t xml:space="preserve">${xmlEsc(`Anexo ${i + 1}${f.desc ? ': ' + f.desc : ''}`)}</w:t></w:r></w:p>`;
+  });
+  const k = d.lastIndexOf('<w:sectPr');
+  d = d.slice(0, k) + cuerpo + d.slice(k);
+  zip.file(rels, r); zip.file('word/document.xml', d);
+  return zip.generate({ type: 'base64', mimeType: MIME_DOCX, compression: 'DEFLATE' });
+}
+
 async function cppVista(imprimir) {
   const box = $('cpp-vista'); box.innerHTML = '<p class="sample">Preparando el documento…</p>';
   try {
@@ -948,6 +999,13 @@ function vCPP() {
    <textarea id="cpp-acc" rows="5">${esc(s.accTxt)}</textarea>
    <h3>5. Anexos</h3>
    <textarea id="cpp-anexos" rows="3">${esc(s.anexos)}</textarea>
+   <div class="cpp-fotos">
+    ${(s.fotos || []).map((f, i) => `<div class="cpp-foto"><img src="data:image/jpeg;base64,${f.b64}" alt="Anexo ${i + 1}">
+     <label>Anexo ${i + 1}: descripción<input data-cppfoto="${i}" value="${esc(f.desc)}" placeholder="Ej.: Cuaderno sin tareas"></label>
+     <button class="sm" data-cppquitar="${i}">Quitar</button></div>`).join('')}
+   </div>
+   ${(s.fotos || []).length < CPP_MAX_FOTOS ? `<label class="btn" style="justify-self:start">Agregar fotos de evidencia<input type="file" id="cpp-archivos" accept="image/*" multiple hidden></label>
+   <p class="sample">Hasta ${CPP_MAX_FOTOS} fotos (JPG o PNG). Se agregan al final del documento, dos por página. No se guardan en ZauLink: solo van en este reporte.</p>` : ''}
    <div class="acciones">
     <button class="pri" id="cpp-word">Descargar Word</button>
     <button id="cpp-imprimir">Imprimir o guardar PDF</button>
@@ -1524,7 +1582,8 @@ document.addEventListener('click', async ev => {
 
   // Formato del informe
   if (d.pltab) { U.plTab = d.pltab; vPlantillas(); scrollTo(0, 0); return; }
-  if (d.cppcurso) { U.cpp.curso = d.cppcurso; U.cpp.est = ''; vCPP(); return; }
+  if (d.cppquitar != null && U.cpp?.fotos) { U.cpp.fotos.splice(Number(d.cppquitar), 1); cppActualizarLineaFotos(); vCPP(); return; }
+  if (d.cppcurso) { U.cpp.curso = d.cppcurso; U.cpp.est = ''; U.cpp.fotos = []; vCPP(); return; }
   if (b.id === 'cpp-auto') { await cppAutollenar(); vCPP(); toast('Textos generados de nuevo'); return; }
   if (b.id === 'cpp-ver') { cppVista(false); return; }
   if (b.id === 'cpp-imprimir') { cppVista(true); return; }
@@ -1707,8 +1766,16 @@ document.addEventListener('change', async ev => {
   const el = ev.target, id = el.id;
   if (id === 'p-est') { U.estId = el.value || null; U.ultimo = null; U.ver = null; vPanel(); return; }
   if (id === 'p-asig') { U.asig = el.value; vPanel(); return; }
-  if (id === 'cpp-est') { U.cpp.est = el.value; U.cpp.edad = el.value ? lsGet('edad_' + el.value) : ''; if (el.value) await cppAutollenar(); vCPP(); return; }
+  if (id === 'cpp-est') { U.cpp.fotos = []; U.cpp.est = el.value; U.cpp.edad = el.value ? lsGet('edad_' + el.value) : ''; if (el.value) await cppAutollenar(); vCPP(); return; }
   if (id === 'cpp-asig') { U.cpp.asig = el.value; if (U.cpp.est) await cppAutollenar(); vCPP(); return; }
+  if (id === 'cpp-archivos' && el.files?.length) {
+    const s = U.cpp; s.fotos = s.fotos || [];
+    const libres = CPP_MAX_FOTOS - s.fotos.length, files = [...el.files].slice(0, libres);
+    if (el.files.length > libres) toast(`Solo se agregaron ${libres} foto(s): el máximo es ${CPP_MAX_FOTOS}.`);
+    toast('Preparando fotos…');
+    for (const f of files) { try { s.fotos.push(await reducirFoto(f)); } catch (e) { toast(e.message); } }
+    cppActualizarLineaFotos(); vCPP(); return;
+  }
   if (id === 'cpp-jornada') { U.cpp.jornada = el.value; lsSet('jornada', el.value); return; }
   if (id === 'cpp-fecha') { U.cpp.fecha = el.value || iso(new Date()); return; }
   if (el.dataset.cppm) { U.cpp.motivos[el.dataset.cppm] = el.checked; return; }
@@ -1785,6 +1852,7 @@ document.addEventListener('keydown', ev => {
 });
 document.addEventListener('input', ev => {
   const el = ev.target, dd = el.dataset || {};
+  if (dd.cppfoto != null && U.cpp?.fotos?.[dd.cppfoto]) { U.cpp.fotos[dd.cppfoto].desc = el.value; return; }
   if (el.id?.startsWith('cpp-') && U.cpp) {
     const k = { 'cpp-edad': 'edad', 'cpp-cursotxt': 'cursoTxt', 'cpp-paralelo': 'paralelo', 'cpp-tutor': 'tutor', 'cpp-informe': 'informe', 'cpp-acc': 'accTxt', 'cpp-anexos': 'anexos' }[el.id];
     if (k) { U.cpp[k] = el.value; if (k === 'tutor') lsSet('tutor_' + U.cpp.curso, el.value); if (k === 'edad' && U.cpp.est) lsSet('edad_' + U.cpp.est, el.value); }

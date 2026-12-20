@@ -115,12 +115,34 @@ public class MainActivity extends Activity {
                 archivoCallback = callback;
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("*/*");
-                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        "application/vnd.ms-excel",
-                        "application/vnd.oasis.opendocument.spreadsheet",
-                        "text/csv", "text/comma-separated-values", "application/octet-stream"});
+                // Tipos que pide la página (fotos, Excel, Word…)
+                java.util.LinkedHashSet<String> tipos = new java.util.LinkedHashSet<>();
+                String[] pedidos = params.getAcceptTypes();
+                if (pedidos != null) for (String t : pedidos) {
+                    if (t == null) continue;
+                    for (String x : t.split(",")) {
+                        x = x.trim().toLowerCase();
+                        if (x.isEmpty()) continue;
+                        if (x.startsWith(".")) {
+                            String ext = x.substring(1);
+                            if (ext.equals("xlsx") || ext.equals("xls") || ext.equals("ods") || ext.equals("csv")) {
+                                tipos.add("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+                                tipos.add("application/vnd.ms-excel");
+                                tipos.add("application/vnd.oasis.opendocument.spreadsheet");
+                                tipos.add("text/csv"); tipos.add("text/comma-separated-values");
+                            } else if (ext.equals("docx")) {
+                                tipos.add("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+                            }
+                            String m = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+                            if (m != null) tipos.add(m);
+                            tipos.add("application/octet-stream");
+                        } else tipos.add(x);
+                    }
+                }
+                if (tipos.isEmpty()) i.setType("*/*");
+                else if (tipos.size() == 1) i.setType(tipos.iterator().next());
+                else { i.setType("*/*"); i.putExtra(Intent.EXTRA_MIME_TYPES, tipos.toArray(new String[0])); }
+                if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 try {
                     startActivityForResult(Intent.createChooser(i, "Elegir archivo"), ELEGIR_ARCHIVO);
                 } catch (ActivityNotFoundException e) {
@@ -218,7 +240,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int codigo, int resultado, Intent datos) {
         if (codigo == ELEGIR_ARCHIVO && archivoCallback != null) {
-            Uri[] r = WebChromeClient.FileChooserParams.parseResult(resultado, datos);
+            Uri[] r;
+            if (resultado == RESULT_OK && datos != null && datos.getClipData() != null) {
+                android.content.ClipData cd = datos.getClipData();
+                r = new Uri[cd.getItemCount()];
+                for (int k = 0; k < r.length; k++) r[k] = cd.getItemAt(k).getUri();
+            } else r = WebChromeClient.FileChooserParams.parseResult(resultado, datos);
             archivoCallback.onReceiveValue(r);
             archivoCallback = null;
             return;
