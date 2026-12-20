@@ -100,17 +100,29 @@ async function q(promesa) {
   if (error) { toast(errorTxt(error)); throw error; }
   return data;
 }
+// Pase de sesión vigente: si vence en menos de 2 minutos (o ya venció), se renueva antes de usarlo
+async function tokenVigente(forzar) {
+  let { data } = await sb.auth.getSession();
+  const vence = (data.session?.expires_at || 0) * 1000;
+  if (forzar || !data.session || vence - Date.now() < 120000) {
+    const r = await sb.auth.refreshSession();
+    if (r.data?.session) data = { session: r.data.session };
+  }
+  return data.session?.access_token || '';
+}
 async function api(ruta, cuerpo) {
-  const { data } = await sb.auth.getSession();
-  const r = await fetch(ruta, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (data.session?.access_token || '') }, body: JSON.stringify(cuerpo) });
+  const llamar = async forzar => fetch(ruta, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await tokenVigente(forzar) }, body: JSON.stringify(cuerpo) });
+  let r = await llamar(false);
+  if (r.status === 401) r = await llamar(true); // reintento con un pase recién renovado
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401) throw new Error('Tu sesión se cerró. Sal y vuelve a iniciar sesión.');
   if (!r.ok) throw new Error(j.error || 'Error ' + r.status);
   return j;
 }
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 19;
+const VERSION = 20;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -118,7 +130,7 @@ async function revisarVersion() {
     if (v && v !== VERSION && !document.querySelector('input:focus,textarea:focus')) location.reload();
   } catch {}
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') revisarVersion(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { revisarVersion(); if (sb && sesion) tokenVigente(false).catch(() => {}); } });
 setInterval(revisarVersion, 10 * 60 * 1000);
 
 // ---------- arranque ----------
