@@ -41,6 +41,8 @@ Seguimiento académico y comunicación con representantes. Cada docente entra co
    | `SUPABASE_SERVICE_ROLE_KEY` | service_role / secret key (secreta) |
    | `RESEND_API_KEY` | API key de Resend (secreta) |
    | `CORREO_REMITENTE` | `avisos@zaulink.com` |
+   | `CORREO_SOPORTE` (opcional) | `soporte@zaulink.com` — el contacto que ven los docentes |
+   | `TELEFONO_SOPORTE` (opcional) | WhatsApp de soporte, p. ej. `593991234567`. Si no se pone, se usa el teléfono de «Mi perfil» de la cuenta de soporte |
    | `LIMITE_DIARIO` | `80` (correos máximos por docente al día) |
 
 3. Presiona **Deploy**.

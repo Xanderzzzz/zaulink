@@ -128,7 +128,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 29;
+const VERSION = 30;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -216,6 +216,7 @@ function vLogin() {
     <label>Contraseña<input id="l-clave" type="password" autocomplete="current-password" required></label>
     <button class="pri" id="l-entrar">Entrar</button>
     <button type="button" id="l-olvido" style="border:0">Olvidé mi contraseña</button>
+    <p class="sample" style="margin:0;text-align:center">¿Necesitas ayuda? <a href="mailto:soporte@zaulink.com">soporte@zaulink.com</a></p>
     <p class="sample">¿Aún no tienes cuenta? Solicítala a tu proveedor de ZauLink.</p>
     ${EN_APP ? '' : '<p class="sample"><a href="/descargas/ZauLink.apk">Descargar la app para Android</a></p>'}
    </form></div>`;
@@ -551,6 +552,7 @@ function vPerfil() {
    <p style="margin:0"><b>Cuenta:</b> ${esc(p.email || '')}<br><b>Licencia:</b> ${licenciaOk() ? (p.licencia_hasta ? 'vigente hasta el ' + esc(fechaCorta(p.licencia_hasta)) : 'vigente') : 'no activa'}</p>
    <p style="margin:0"><b>Plan:</b> ${esc(NOMBRE_PLAN[p.plan] || 'Básico')}${esAdmin() ? ' (administrador: todo incluido)' : ''} · <b>Correos de hoy:</b> ${correosHoy()} de ${limiteCorreos()}</p>
    ${esPro() ? '' : '<button class="sm" data-verpro="1" style="justify-self:start">Ver qué incluye el Plan Pro</button>'}
+   <p class="sample" style="margin:0">Soporte de ZauLink: <a href="mailto:${esc(CONTACTO?.correo || 'soporte@zaulink.com')}">${esc(CONTACTO?.correo || 'soporte@zaulink.com')}</a></p>
   </div>
   <form class="panel" id="f-perfil">
    <label>Nombre del docente (así lo verá el representante como remitente)<input id="pf-nombre" value="${esc(p.nombre)}"></label>

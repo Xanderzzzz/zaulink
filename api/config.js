@@ -14,12 +14,17 @@ export default async function handler(req, res) {
   const srv = tipoClave(clave('SUPABASE_SERVICE_ROLE_KEY'));
   if (srv !== 'service_role') return responder(res, 500, { error: 'SUPABASE_SERVICE_ROLE_KEY no es la clave secreta (service_role / secret). Revísala en Vercel.' });
   res.setHeader('Cache-Control', 'no-store');
-  // Contacto del administrador (para que los docentes pidan módulos o renovaciones)
-  let contacto = null;
-  try {
-    const { data } = await adminClient().from('perfiles').select('nombre,correo_respuesta,email,telefono').eq('rol', 'admin').order('creado').limit(1);
-    if (data?.[0]) contacto = { nombre: data[0].nombre || 'ZauLink', correo: data[0].correo_respuesta || data[0].email || '', telefono: data[0].telefono || '' };
-  } catch {}
+  // Contacto de soporte (lo ven los docentes para pedir el Plan Pro o ayuda).
+  // Correo fijo de la marca; el WhatsApp sale de TELEFONO_SOPORTE o del perfil de la cuenta de soporte.
+  const correoSoporte = env('CORREO_SOPORTE', 'soporte@zaulink.com').toLowerCase();
+  let telefono = env('TELEFONO_SOPORTE', '');
+  if (!telefono) {
+    try {
+      const { data } = await adminClient().from('perfiles').select('telefono').eq('rol', 'admin').ilike('email', correoSoporte).limit(1);
+      telefono = data?.[0]?.telefono || '';
+    } catch {}
+  }
+  const contacto = { nombre: env('NOMBRE_MARCA', 'ZauLink'), correo: correoSoporte, telefono };
   const limites = { basico: parseInt(env('LIMITE_BASICO', '25'), 10) || 25, pro: parseInt(env('LIMITE_DIARIO', '80'), 10) || 80 };
   responder(res, 200, { url, anonKey, marca: env('NOMBRE_MARCA', 'ZauLink'), contacto, limites });
 }
