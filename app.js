@@ -18,6 +18,8 @@ const HRS = []; for (let m = 6 * 60; m <= 19 * 60; m += 15) HRS.push(String(m / 
 const HORAS = ['1ra','2da','3ra','4ta','5ta','6ta','7ma','8va'].map(h => h + ' hora clase');
 const CAMPOS = { fecha_reunion: 'Fecha de la reunión', hora_reunion: 'Hora de la reunión', asignatura: 'Asignatura / módulo', horas: 'Horas de clase' };
 const VARS = ['estudiante','representante','curso','fecha_emision','fecha_reunion','hora_reunion','asignatura','horas','lugar','institucion','firma','promedio','trimestre','umbral','notas'];
+// Datos que se piden al enviar: se detectan solos según los datos usados en el asunto o el mensaje
+const camposDe = t => Object.keys(CAMPOS).filter(k => ((t.asunto || '') + (t.cuerpo || '')).includes('{' + k + '}'));
 const hash = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
 const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 3500); };
 const correoOk = s => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(String(s || '').trim());
@@ -104,7 +106,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 16;
+const VERSION = 17;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -208,7 +210,7 @@ function valores(t) {
 const llenar = (txt, v) => txt.replace(/\{(\w+)\}/g, (m, k) => k in v ? v[k] : m);
 function faltantes(t) {
   const x = exDe(t.id), f = [];
-  (t.campos || []).forEach(k => {
+  camposDe(t).forEach(k => {
     if (k === 'asignatura') { if (!U.asig) f.push('elige la asignatura arriba'); }
     else { const v = x[k]; if (!v || (Array.isArray(v) && !v.length)) f.push('elige ' + CAMPOS[k].toLowerCase()); }
   });
@@ -223,7 +225,7 @@ function mensaje(t) {
 
 function fila(t, e) {
   const x = exDe(t.id), f = e ? faltantes(t) : [], M = e ? mensaje(t) : null, ok = e && !f.length && licenciaOk(), n = e ? conteo(e.id, t.id) : 0;
-  const campos = (t.campos || []).filter(k => k !== 'asignatura').map(k => {
+  const campos = camposDe(t).filter(k => k !== 'asignatura').map(k => {
     if (k === 'fecha_reunion') return `<div class="fld"><label>Fecha<input type="date" data-t="${t.id}" data-k="fecha_reunion" value="${esc(x.fecha_reunion)}" min="${iso(new Date())}"></label><div class="quick">${[['hoy', 'Hoy'], ['man', 'Mañana'], ['pas', 'Pasado mañana'], ['lun', 'Próx. lunes']].map(([k, l]) => `<button data-dia="${k}" data-t="${t.id}" aria-pressed="${x.fecha_reunion === diaRapido(k)}">${l}</button>`).join('')}</div></div>`;
     if (k === 'hora_reunion') return `<div class="fld"><label>Hora<select data-t="${t.id}" data-k="hora_reunion"><option value="">Elige la hora</option>${HRS.map(h => `<option ${h === x.hora_reunion ? 'selected' : ''}>${h}</option>`).join('')}</select></label></div>`;
     if (k === 'horas') return `<div class="fld wide"><b>Horas de clase</b><div class="quick">${HORAS.map(h => `<button data-hora="${h}" data-t="${t.id}" aria-pressed="${x.horas.includes(h)}">${h.replace(' hora clase', '')}</button>`).join('')}</div></div>`;
@@ -395,7 +397,7 @@ function vPlantillas() {
    <label>Asunto<input id="t-asunto" value="${esc(t.asunto)}"></label>
    <label>Mensaje<textarea id="t-cuerpo" rows="16">${esc(t.cuerpo)}</textarea></label>
    <div><b style="font-size:14px">Insertar dato en el mensaje (se coloca donde está el cursor)</b><div class="vars">${VARS.map(v => `<button data-var="${v}">{${v}}</button>`).join('')}</div></div>
-   <div><b style="font-size:14px">Datos que se piden antes de enviar</b><div class="checks">${Object.entries(CAMPOS).map(([k, l]) => `<label><input type="checkbox" data-campo="${k}" ${t.campos.includes(k) ? 'checked' : ''}>${l}</label>`).join('')}</div></div>
+   <p class="sample">Si el mensaje usa {fecha_reunion}, {hora_reunion}, {asignatura} u {horas}, ZauLink los pedirá automáticamente al enviar.</p>
    <button class="pri" id="t-guardar" style="justify-self:start">Guardar cambios</button>` : '<p class="vacio">Crea un tipo de comunicado.</p>'}
   </div></div>`;
 }
@@ -947,7 +949,8 @@ document.addEventListener('click', async ev => {
   }
   if (b.id === 't-guardar') {
     const t = tipo(U.tipoEd);
-    const cambios = { nombre: $('t-nombre').value.trim() || 'Sin nombre', asunto: $('t-asunto').value, cuerpo: $('t-cuerpo').value, campos: [...app.querySelectorAll('[data-campo]')].filter(x => x.checked).map(x => x.dataset.campo) };
+    const cambios = { nombre: $('t-nombre').value.trim() || 'Sin nombre', asunto: $('t-asunto').value, cuerpo: $('t-cuerpo').value };
+    cambios.campos = camposDe(cambios);
     await q(sb.from('tipos_comunicado').update(cambios).eq('id', t.id)); Object.assign(t, cambios); toast('Plantilla guardada'); vPlantillas(); return;
   }
   if (b.id === 't-borrar') {
