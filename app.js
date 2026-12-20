@@ -159,7 +159,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 37;
+const VERSION = 38;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -286,8 +286,10 @@ function faltantes(t) {
 function mensaje(t) {
   const e = alumno(), v = valores(t), asunto = llenar(t.asunto, v), cuerpo = llenar(t.cuerpo, v);
   const correo = correoOk(e?.correo) ? e.correo.trim() : '', tel = telefono(e?.telefono);
+  let waTxt = cuerpo;
+  if (usaEnlaceConv(t, e)) { const tk = tokenConv(t, e); waTxt += `\n\n📄 Descargue la citación aquí: ${enlaceConv(tk)}\n(Enlace válido hasta el ${fechaInput(tk.vence).replace(/^\S+ /, '')})`; }
   return { asunto, cuerpo, correo, tel, h: hash((e?.id || '') + t.id + asunto + cuerpo),
-    wa: tel ? `https://wa.me/${tel}?text=${encodeURIComponent(cuerpo)}` : '' };
+    wa: tel ? `https://wa.me/${tel}?text=${encodeURIComponent(waTxt)}` : '', waTxt };
 }
 
 function fila(t, e) {
@@ -317,7 +319,7 @@ function fila(t, e) {
    </div>
    ${hecho ? `<p class="okmsg">✓ ${esc(U.ultimoTxt || 'Listo.')}</p>` : ''}
    ${nota ? `<p class="nota">${esc(nota)}</p>` : ''}
-   ${U.ver === t.id && e ? `<pre class="prev">${esc(M.asunto + '\n\n' + M.cuerpo)}</pre>` : ''}
+   ${U.ver === t.id && e ? `<pre class="prev">${esc(M.asunto + '\n\n' + M.cuerpo)}</pre>${M.waTxt !== M.cuerpo ? `<p class="sample">Por WhatsApp se agrega al final el enlace de descarga de la citación (válido ${DIAS_ENLACE} días).</p>` : ''}` : ''}
   </article>`;
 }
 
@@ -1001,6 +1003,21 @@ const esConvocatoria = t => !!t && camposDe(t).includes('fecha_reunion');
 const motivoConv = t => { const k = t?.clave || '';
   return ['indisciplina', 'celular', 'conducta'].includes(k) ? 'disciplina' : ['rendimiento', 'alerta_notas', 'tareas', 'actividades'].includes(k) ? 'academico' : 'otros'; };
 const convPendientes = () => (D.convs || []).filter(c => !c.impresa);
+// Enlace temporal de la citación (se agrega al mensaje de WhatsApp)
+const DIAS_ENLACE = 15;
+const nuevoToken = () => { const a = crypto.getRandomValues(new Uint8Array(20)), c = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'; return [...a].map(x => c[x % 62]).join(''); };
+const venceConv = () => iso(new Date(Date.now() + DIAS_ENLACE * 864e5));
+const convIgual = (c, t, e, x) => c.estudiante_id === e.id && c.tipo_id === t.id && c.fecha_reunion === x.fecha_reunion && c.hora_reunion === x.hora_reunion;
+function tokenConv(t, e) {
+  const x = exDe(t.id), hoy = iso(new Date());
+  const ya = (D.convs || []).find(c => convIgual(c, t, e, x) && c.token && (!c.vence || c.vence >= hoy));
+  if (ya) return { token: ya.token, vence: ya.vence };
+  U.convTok = U.convTok || {};
+  const k = [e.id, t.id, x.fecha_reunion, x.hora_reunion].join('|');
+  return U.convTok[k] || (U.convTok[k] = { token: nuevoToken(), vence: venceConv() });
+}
+const usaEnlaceConv = (t, e) => { const x = exDe(t.id); return !!(e && verCPP() && !D.convErr && esConvocatoria(t) && x.fecha_reunion && x.hora_reunion); };
+const enlaceConv = tk => `${location.origin}/c/${tk.token}`;
 const convSinTabla = e => /convocatorias|schema cache|does not exist/i.test(String(e?.message || e));
 async function cargarConvs() {
   if (!verCPP()) { D.convs = []; return; }
@@ -1014,10 +1031,14 @@ async function agregarConv(t, e, silencio) {
   if (!verCPP() || !esConvocatoria(t) || !e) return;
   const x = exDe(t.id);
   if (!x.fecha_reunion || !x.hora_reunion) { if (!silencio) toast('Elige la fecha y la hora de la reunión'); return; }
-  const ya = convPendientes().find(c => c.estudiante_id === e.id && c.tipo_id === t.id && c.fecha_reunion === x.fecha_reunion && c.hora_reunion === x.hora_reunion);
-  if (ya) { if (!silencio) toast('Ya está en la lista para imprimir'); return; }
+  const tk = tokenConv(t, e);
+  const ya = convPendientes().find(c => convIgual(c, t, e, x));
+  if (ya) {
+    if (!ya.token) { try { await q(sb.from('convocatorias').update({ token: tk.token, vence: tk.vence }).eq('id', ya.id)); Object.assign(ya, tk); } catch {} }
+    if (!silencio) toast('Ya está en la lista para imprimir'); return;
+  }
   try {
-    const fila = await q(sb.from('convocatorias').insert({ estudiante_id: e.id, tipo_id: t.id, motivo: motivoConv(t), asignatura: U.asig || '', fecha_reunion: x.fecha_reunion, hora_reunion: x.hora_reunion, emitida: iso(new Date()) }).select('*').single());
+    const fila = await q(sb.from('convocatorias').insert({ estudiante_id: e.id, tipo_id: t.id, motivo: motivoConv(t), asignatura: U.asig || '', fecha_reunion: x.fecha_reunion, hora_reunion: x.hora_reunion, emitida: iso(new Date()), token: tk.token, vence: tk.vence }).select('*').single());
     (D.convs = D.convs || []).push(fila);
     toast(`Convocatoria agregada para imprimir (${convPendientes().length} en la lista)`);
   } catch (err) {
@@ -1055,8 +1076,9 @@ function vConvocatorias() {
   const sel = pend.filter(c => U.convSel[c.id]);
   const fila = (c, impresa) => { const e = estudiante(c.estudiante_id);
     return `<li><label class="chk">${impresa ? '' : `<input type="checkbox" data-convsel="${c.id}" ${U.convSel[c.id] ? 'checked' : ''}>`}
-      <span><b>${esc(e?.nombre || '(estudiante eliminado)')}</b> · ${esc(curso(e?.curso_id)?.nombre || '')}<br><small>${esc(tipo(c.tipo_id)?.nombre || 'Convocatoria')} · ${esc(diaReunion(c.fecha_reunion))}, ${esc(c.hora_reunion)}${c.asignatura ? ' · ' + esc(c.asignatura) : ''}</small></span></label>
-      ${impresa ? `<button class="sm" data-convotra="${c.id}">Imprimir otra vez</button>` : `<button class="sm" data-convdel="${c.id}">Quitar</button>`}</li>`; };
+      <span><b>${esc(e?.nombre || '(estudiante eliminado)')}</b> · ${esc(curso(e?.curso_id)?.nombre || '')}<br><small>${esc(tipo(c.tipo_id)?.nombre || 'Convocatoria')} · ${esc(diaReunion(c.fecha_reunion))}, ${esc(c.hora_reunion)}${c.asignatura ? ' · ' + esc(c.asignatura) : ''}${c.token ? (c.vence && c.vence < iso(new Date()) ? ' · enlace vencido' : ` · enlace hasta el ${esc(fechaCorta(c.vence))}`) : ''}</small></span></label>
+      <span class="conv-btns">${c.token && (!c.vence || c.vence >= iso(new Date())) ? `<button class="sm" data-convanular="${c.id}" title="El enlace de WhatsApp vence el ${esc(fechaCorta(c.vence))}">Anular enlace</button>` : ''}
+      ${impresa ? `<button class="sm" data-convotra="${c.id}">Imprimir otra vez</button>` : `<button class="sm" data-convdel="${c.id}">Quitar</button>`}</span></li>`; };
   const cuerpo = D.convErr
     ? '<div class="panel"><p class="nota">Para usar las convocatorias, ejecuta en Supabase (SQL Editor) el archivo <b>08_convocatorias.sql</b> y vuelve a entrar.</p></div>'
     : `<div class="panel noprint">
@@ -1655,7 +1677,7 @@ document.addEventListener('click', async ev => {
   const b = ev.target.closest('button,a'); if (!b) return;
   const d = b.dataset;
   const armados = ['c-borrar', 't-borrar', 't-reset', 'fmt-base', 'w-quitar'];
-  if (U.armado && !armados.includes(b.id) && !d.dele && !d.delact && !d.delasig) U.armado = '';
+  if (U.armado && !armados.includes(b.id) && !d.dele && !d.delact && !d.delasig && !d.convanular) U.armado = '';
   if (b.id === 'salir') { await sb?.auth.signOut(); Object.assign(U, { estId: null, ex: {}, enviados: {}, ultimo: null, admin: null, tab: 'panel' }); colaWa.length = 0; pintarColaWa(); vLogin(); return; }
   if (b.id === 'reintentar') { cargarTodo(); return; }
   if (d.tab) { U.tab = d.tab; U.claveNueva = null; if (d.tab === 'admin') U.admin = null; render(); scrollTo(0, 0); return; }
@@ -1716,6 +1738,12 @@ document.addEventListener('click', async ev => {
   if (d.cppsub) { U.cppSub = d.cppsub; U.convOtra = null; vCPP(); return; }
   if (d.convir) { U.tab = 'plantillas'; U.plTab = 'cpp'; U.cppSub = 'conv'; U.convOtra = null; render(); scrollTo(0, 0); return; }
   if (d.convadd) { await agregarConv(tipo(d.convadd), alumno()); vPanel(); return; }
+  if (d.convanular) {
+    if (U.armado !== 'anular' + d.convanular) { U.armado = 'anular' + d.convanular; b.textContent = '¿Seguro? Toca otra vez'; return; }
+    U.armado = '';
+    try { await q(sb.from('convocatorias').update({ token: null }).eq('id', d.convanular)); const c = D.convs.find(x => x.id === d.convanular); if (c) c.token = null; toast('Enlace anulado: ya no se puede abrir'); } catch (e) { toast(errorTxt(e)); }
+    vConvocatorias(); return;
+  }
   if (d.convdel) { try { await q(sb.from('convocatorias').delete().eq('id', d.convdel)); D.convs = D.convs.filter(c => c.id !== d.convdel); } catch (e) { toast(errorTxt(e)); } vConvocatorias(); return; }
   if (d.convotra) { U.convOtra = D.convs.find(c => c.id === d.convotra); U.convPreguntar = false; vConvocatorias(); imprimirConv(); return; }
   if (b.id === 'conv-imprimir') { U.convOtra = null; U.convPreguntar = true; vConvocatorias(); imprimirConv(); return; }

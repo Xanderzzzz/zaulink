@@ -1,0 +1,67 @@
+// Página pública de una citación (zaulink.com/c/CODIGO). Solo funciona con el código secreto
+// del enlace y hasta su fecha de vencimiento. No muestra nada más del docente ni del curso.
+import { adminClient, responder } from './_lib.js';
+
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const partes = s => String(s || '').split('-').map(Number);
+const fechaLarga = s => { const [y, m, d] = partes(s); return `${d} de ${MESES[m - 1]} de ${y}`; };
+const diaReunion = s => { if (!s) return ''; const [y, m, d] = partes(s); return `${DIAS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} de ${MESES[m - 1]}`; };
+const partirCurso = n => { const m = String(n || '').trim().match(/^(.*?)[\s\-"“]+"?([A-Za-z]{1,2})"?”?$/); return m && m[1] ? [m[1].trim(), m[2].toUpperCase()] : [String(n || ''), '']; };
+const hoyEc = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
+
+function pagina(titulo, cuerpo) {
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>${esc(titulo)}</title><style>
+*{box-sizing:border-box}body{margin:0;background:#eef7f1;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#0b0b0b}
+.top{max-width:760px;margin:0 auto;padding:16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.top b{font-size:20px}.btn{border:0;background:#0b0b0b;color:#fff;font-weight:600;font-size:16px;padding:12px 18px;border-radius:10px;cursor:pointer}
+.hoja{display:flex;justify-content:center;padding:0 12px 30px}.msg{max-width:520px;margin:60px auto;background:#fff;padding:24px;border-radius:14px;text-align:center}
+.esq{width:100%;max-width:560px;background:#fff;border:1px solid #000;padding:14px 18px;font:15px/1.55 Calibri,Carlito,Arial,sans-serif;display:flex;flex-direction:column;gap:10px}
+.esq p{margin:0}.esq u{text-decoration:none;border-bottom:1px solid #000;padding:0 3px}.cab{display:flex;gap:12px;align-items:center;font:bold 15px/1.25 Arial,sans-serif}.cab img{height:52px}
+.txt{text-align:justify}.pie{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px;margin-top:14px}
+.firma{display:grid;font-size:13px}.firma span{width:170px;border-bottom:1px solid #000;height:30px;margin-bottom:4px}
+table{border-collapse:collapse;font-size:11px}td{border:1px solid #000;padding:3px 8px;height:22px}td.x{width:22px;text-align:center;font-weight:bold}
+.nota{max-width:560px;margin:0 auto;padding:0 12px 24px;color:#555;font-size:13px;text-align:center}
+@media print{@page{size:A5 landscape;margin:8mm}body{background:#fff}.top,.nota{display:none}.hoja{padding:0}.esq{max-width:none;font-size:12.5px}}
+</style></head><body>${cuerpo}</body></html>`;
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  const t = String(req.query?.t || '').trim();
+  const html = (code, titulo, cuerpo) => { res.statusCode = code; res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(pagina(titulo, cuerpo)); };
+  const noValido = txt => html(404, 'Enlace no disponible', `<div class="msg"><h2>Enlace no disponible</h2><p>${txt}</p><p>Si necesita la citación, comuníquese con el docente o la institución.</p></div>`);
+  if (!/^[A-Za-z0-9]{16,40}$/.test(t)) return noValido('El enlace no es válido.');
+  try {
+    const admin = adminClient();
+    const { data: c } = await admin.from('convocatorias').select('*').eq('token', t).maybeSingle();
+    if (!c) return noValido('El enlace no es válido o fue anulado.');
+    if (c.vence && c.vence < hoyEc()) return noValido('El enlace ya venció.');
+    const [{ data: e }, { data: p }] = await Promise.all([
+      admin.from('estudiantes').select('nombre,curso_id').eq('id', c.estudiante_id).maybeSingle(),
+      admin.from('perfiles').select('nombre').eq('id', c.docente_id).maybeSingle(),
+    ]);
+    if (!e) return noValido('El enlace ya no está disponible.');
+    const { data: cu } = await admin.from('cursos').select('nombre').eq('id', e.curso_id).maybeSingle();
+    const [cur, par] = partirCurso(cu?.nombre);
+    const X = k => c.motivo === k ? 'X' : '';
+    return html(200, 'Citación · U.E. Consejo Provincial de Pichincha', `
+<div class="top"><b>Citación a representante</b><button class="btn" onclick="print()">Imprimir o guardar PDF</button></div>
+<div class="hoja"><div class="esq">
+ <div class="cab"><img src="/formatos/cpp-logo.jpg" alt=""><div>U.E. “CONSEJO PROVINCIAL DE PICHINCHA”<br>“CITA ATENCIÓN A PADRES DE FAMILIA”</div></div>
+ <p>Quito, <u>${esc(fechaLarga(c.emitida))}</u></p>
+ <p class="txt">Estimado/a representante del Sr / Srta: <u>${esc(e.nombre)}</u>, estudiante del curso <u>${esc(cur)}</u> paralelo <u>${esc(par || '—')}</u>, en atención a lo que determina el Art. 13, lit. C de la LOEI <b><i>“Apoyar y hacer seguimiento al aprendizaje de sus representados y atender los llamados y requerimientos de los profesores y autoridades de los planteles”</i></b>, se requiere su presencia en la institución el día: <u>${esc(diaReunion(c.fecha_reunion))}</u> del presente año a las <u>${esc(c.hora_reunion)}</u> para tratar asuntos relacionados con la asignatura de: <u>${esc(c.asignatura || '—')}</u>.</p>
+ <p>Agradecemos su presencia.</p>
+ <div class="pie"><div class="firma"><span></span><b>DOCENTE</b><small>${esc(p?.nombre || '')}</small></div>
+  <table><tr><td class="x">${X('disciplina')}</td><td>DISCIPLINA</td><td class="x">${X('academico')}</td><td>ACADÉMICO</td></tr><tr><td class="x">${X('otros')}</td><td>OTROS</td><td colspan="2"></td></tr></table></div>
+</div></div>
+<p class="nota">Enlace personal y temporal${c.vence ? `, válido hasta el ${esc(fechaLarga(c.vence))}` : ''}. Enviado mediante ZauLink.</p>`);
+  } catch (err) {
+    console.error(err);
+    return html(500, 'Error', '<div class="msg"><h2>No se pudo abrir la citación</h2><p>Inténtelo de nuevo en unos minutos.</p></div>');
+  }
+}

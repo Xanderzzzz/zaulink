@@ -43,3 +43,10 @@ grant select, insert, update, delete on public.convocatorias to authenticated;
 grant all on public.convocatorias to service_role;
 
 notify pgrst, 'reload schema';
+
+-- Enlace temporal de descarga de cada citación (se envía por WhatsApp)
+alter table public.convocatorias add column if not exists token text;
+alter table public.convocatorias add column if not exists vence date;
+create unique index if not exists idx_convocatorias_token on public.convocatorias(token) where token is not null;
+
+notify pgrst, 'reload schema';

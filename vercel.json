@@ -45,5 +45,11 @@
         }
       ]
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/c/:t",
+      "destination": "/api/citacion?t=:t"
+    }
   ]
 }
