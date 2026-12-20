@@ -92,7 +92,7 @@ function leerNomina(filas) {
 }
 
 // ---------- estado ----------
-let CONTACTO = null, LIMITES = null;
+let CONTACTO = null, LIMITES = null, GMAIL_CONFIG = false;
 let sb = null, sesion = null;
 const D = { word: null, perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [], actividades: [], alertas: [], notas: {} };
 const U = { plTab: 'comunicados', fmt: null, fmtCambios: false, fmtFoco: 'intro', nCurso: null, nAsig: null, nTri: 1, infEst: null, infVolver: null, infObs: {}, tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
@@ -160,7 +160,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 40;
+const VERSION = 41;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -174,6 +174,7 @@ setInterval(revisarVersion, 10 * 60 * 1000);
 // Si el administrador cambia el plan o la licencia, se aplica al volver a la app
 // Estado del Gmail conectado (se consulta al servidor; nunca se ve el permiso guardado)
 async function cargarCorreo() {
+  if (!GMAIL_CONFIG) { U.correo = null; return; }
   try { U.correo = await api('/api/gmail', { accion: 'estado' }); } catch { U.correo = U.correo || null; }
 }
 async function refrescarPerfil() {
@@ -191,7 +192,7 @@ async function iniciar() {
     const cfg = await fetch('/api/config').then(r => r.json());
     if (!cfg.url) throw new Error(cfg.error || 'Configuración incompleta');
     sb = supabase.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: true, autoRefreshToken: true } });
-    CONTACTO = cfg.contacto || null; LIMITES = cfg.limites || null;
+    CONTACTO = cfg.contacto || null; LIMITES = cfg.limites || null; GMAIL_CONFIG = !!cfg.gmail;
   } catch (e) {
     app.innerHTML = `<div class="cargando"><p>No se pudo conectar con el servidor. ${esc(e.message)}</p></div>`;
     return;
@@ -221,7 +222,8 @@ async function cargarTodo() {
       sb.from('plantillas_word').select('id,nombre,activa,creado').limit(1).then(r => r.data?.[0] || null, () => null),
     ]);
     Object.assign(D, { perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word, notas: {} });
-    await Promise.all([cargarConvs(), cargarCorreo()]);
+    await cargarConvs();
+    if (GMAIL_CONFIG) cargarCorreo().then(() => { if (['perfil', 'panel'].includes(U.tab) && !document.querySelector('input:focus,textarea:focus')) render(); });
     const qs = new URLSearchParams(location.search);
     if (qs.get('correo')) {
       const est = qs.get('correo'), m = qs.get('m') || '';
@@ -388,7 +390,7 @@ async function enviarCorreo(t) {
   try {
     const r = await api('/api/enviar', { estudiante_id: e.id, tipo_id: t.id, asunto: M.asunto, cuerpo: M.cuerpo });
     U.enviados[M.h] = 1;
-    if (!r.repetido) D.coms.unshift({ id: 'tmp' + Date.now(), estudiante_id: e.id, curso_id: e.curso_id, tipo_id: t.id, tipo_nombre: t.nombre, canal: 'correo', destino: r.destino, creado: new Date().toISOString() });
+    if (!r.repetido) D.coms.unshift({ id: r.id || 'tmp' + Date.now(), estudiante_id: e.id, curso_id: e.curso_id, tipo_id: t.id, tipo_nombre: t.nombre, canal: 'correo', destino: r.destino, creado: new Date().toISOString() });
     if (!r.repetido) await agregarConv(t, e, true);
     U.ultimo = t.id; U.ultimoTxt = r.repetido ? 'Ya se había enviado hace poco; no se repitió.' : `Correo enviado a ${r.destino}${r.via === 'gmail' ? ' desde tu Gmail' : ''}.` + (M.tel ? ' Toca WhatsApp para enviarlo también por ahí.' : '');
     if (r.aviso) { toast(r.aviso); cargarCorreo(); }
@@ -415,13 +417,29 @@ async function registrarWa(t) {
 }
 
 // ---------- RESUMEN ----------
+// Texto completo de los comunicados (se trae de la base solo cuando se pide: respaldo de lo enviado)
+async function cargarTextos(ids) {
+  U.textos = U.textos || {};
+  const faltan = [...new Set(ids)].filter(id => id && !String(id).startsWith('tmp') && !U.textos[id]);
+  for (let i = 0; i < faltan.length; i += 100) {
+    const r = await q(sb.from('comunicados').select('id,asunto,cuerpo,destino').in('id', faltan.slice(i, i + 100)));
+    r.forEach(x => U.textos[x.id] = x);
+  }
+}
+const medioTxt = h => h.canal === 'whatsapp' ? 'WhatsApp' : 'Correo';
+function mensajeCompleto(h) {
+  if (String(h.id).startsWith('tmp')) return '<div class="msg-full"><p class="sample">Recarga la página para ver este mensaje.</p></div>';
+  const x = U.textos?.[h.id];
+  if (!x) return '<div class="msg-full"><p class="sample">Cargando…</p></div>';
+  return `<div class="msg-full"><div class="sample">${esc(medioTxt(h))} · para ${esc(x.destino || '—')}</div>${x.asunto ? `<b>${esc(x.asunto)}</b>` : ''}<pre>${esc(x.cuerpo || '(sin texto)')}</pre></div>`;
+}
 function vResumen() {
   const c = curso(U.resCurso);
   const ests = c ? estDe(c.id) : [];
   const rows = ests.map(e => { const tot = conteo(e.id); return `<tr><td>${esc(e.nombre)}</td>${D.tipos.map(t => { const n = conteo(e.id, t.id); return `<td class="n ${n >= 2 ? 'hi' : ''}">${n || ''}</td>`; }).join('')}<td class="n"><b>${tot || ''}</b></td><td>${tot ? `<button class="sm" data-repest="${e.id}">PDF</button>` : ''}</td></tr>`; }).join('');
   const nomE = id => { const e = D.estudiantes.find(x => x.id === id); return e ? e.nombre + ' · ' + (curso(e.curso_id)?.nombre || '') : '(estudiante eliminado)'; };
   const lista = D.coms.filter(h => !c || h.curso_id === c.id).slice(0, 80);
-  const hist = lista.map(h => { const d = new Date(h.creado); return `<li><span>${esc(nomE(h.estudiante_id))}<br><small>${esc(tipo(h.tipo_id)?.nombre || h.tipo_nombre || 'Comunicado')} · ${h.canal === 'whatsapp' ? 'WhatsApp' : 'Correo'} · ${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)} ${d.getFullYear()}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</small></span><button class="sm" data-delh="${h.id}">Quitar</button></li>`; }).join('');
+  const hist = lista.map(h => { const d = new Date(h.creado); return `<li><span>${esc(nomE(h.estudiante_id))}<br><small>${esc(tipo(h.tipo_id)?.nombre || h.tipo_nombre || 'Comunicado')} · ${h.canal === 'whatsapp' ? 'WhatsApp' : 'Correo'} · ${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)} ${d.getFullYear()}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</small></span><span class="hist-btns"><button class="sm" data-vermsg="${h.id}">${U.abiertos?.[h.id] ? 'Ocultar' : 'Ver mensaje'}</button><button class="sm" data-delh="${h.id}">Quitar</button></span>${U.abiertos?.[h.id] ? mensajeCompleto(h) : ''}</li>`; }).join('');
   const totCurso = D.coms.filter(h => !c || h.curso_id === c.id).length;
   app.innerHTML = avisoLicencia() + `<div class="two">
   <div class="panel side"><h2>Resumen</h2>
@@ -433,6 +451,7 @@ function vResumen() {
     <div class="row"><label style="flex:1 1 130px">Desde<input type="date" id="rep-desde" value="${esc(U.repDesde || '')}"></label><label style="flex:1 1 130px">Hasta<input type="date" id="rep-hasta" value="${esc(U.repHasta || '')}"></label></div>
     <button class="pri" id="rep-todos">PDF de cada estudiante (uno por página)${modulo('reportes') ? '' : ' ' + CANDADO}</button>
     <button id="rep-generar">PDF general del curso</button>
+    <label class="check"><input type="checkbox" id="rep-textos" ${U.repTextos ? 'checked' : ''}> Incluir el texto completo de cada mensaje (respaldo)</label>
     <p class="sample">Deja las fechas vacías para incluir todo. Para un solo estudiante, toca «PDF» en su fila.</p>
    </div></div>
   <div class="panel"><h2>Novedades por estudiante</h2>
@@ -461,6 +480,8 @@ function hojaEstudiante(e, coms, rango) {
    <h2>Detalle</h2>
    <table><thead><tr><th>Fecha</th><th>Tipo de comunicado</th><th>Medio</th></tr></thead><tbody>${coms.slice().sort((x, y) => String(x.creado).localeCompare(String(y.creado))).map(h => `<tr><td>${esc(fecha(h))}</td><td>${esc(nombreTipo(h))}</td><td>${h.canal === 'whatsapp' ? 'WhatsApp' : 'Correo'}</td></tr>`).join('')}</tbody></table>`
    : '<p class="vacio">Este estudiante no tiene comunicados registrados en estas fechas.</p>'}
+   ${U.repTextos && coms.length ? `<h2>Mensajes enviados</h2>${coms.slice().sort((x, y) => String(x.creado).localeCompare(String(y.creado))).map(h => { const x = U.textos?.[h.id];
+     return `<div class="rep-msg"><div class="sample">${esc(fecha(h))} · ${esc(nombreTipo(h))} · ${esc(medioTxt(h))}${x?.destino ? ' · para ' + esc(x.destino) : ''}</div>${x?.asunto ? `<b>${esc(x.asunto)}</b>` : ''}<pre>${esc(x?.cuerpo || '(texto no disponible)')}</pre></div>`; }).join('')}` : ''}
    <div class="inf-firmas"><div class="inf-firma"><div class="linea"></div><div><b>${multilinea(p.firma || p.nombre || '')}</b></div></div><div class="inf-firma"><div class="linea"></div><div><b>${esc(e.representante || 'Representante legal')}</b></div><div class="sample">Representante legal · Recibí conforme</div></div></div>
   </article>`;
 }
@@ -835,7 +856,7 @@ async function enviarAlerta(e, asigId, t, automatica) {
   const M = mensajeAlerta(e, asigId, t);
   if (!M.correo) { if (!automatica) toast('Este representante no tiene correo. Usa WhatsApp.'); return false; }
   const r = await api('/api/enviar', { estudiante_id: e.id, tipo_id: M.tp?.id || null, tipo_nombre: 'Aviso de bajo rendimiento', asunto: M.asunto, cuerpo: M.cuerpo });
-  if (!r.repetido) D.coms.unshift({ id: 'tmp' + Date.now(), estudiante_id: e.id, curso_id: e.curso_id, tipo_id: M.tp?.id || null, tipo_nombre: 'Aviso de bajo rendimiento', canal: 'correo', destino: r.destino, creado: new Date().toISOString() });
+  if (!r.repetido) D.coms.unshift({ id: r.id || 'tmp' + Date.now(), estudiante_id: e.id, curso_id: e.curso_id, tipo_id: M.tp?.id || null, tipo_nombre: 'Aviso de bajo rendimiento', canal: 'correo', destino: r.destino, creado: new Date().toISOString() });
   const al = await q(sb.from('alertas').insert({ estudiante_id: e.id, asignatura_id: asigId, trimestre: t, promedio: M.r?.p, canal: 'correo', automatica: !!automatica }).select().single());
   D.alertas.unshift(al);
   toast((automatica ? 'Aviso automático de bajo rendimiento enviado a ' : 'Aviso enviado a ') + r.destino);
@@ -1825,8 +1846,20 @@ document.addEventListener('click', async ev => {
     await q(sb.from('plantillas_word').delete().eq('id', D.word.id)); D.word = null; U.armado = ''; toast('Se quitó tu Word; se usará el formato de ZauLink'); vFormatoInforme(); return;
   }
   if (b.id === 'rep-todos' && !modulo('reportes')) { U.volverPl = 'resumen'; vBloqueado('reportes'); scrollTo(0, 0); return; }
+  if (d.vermsg) {
+    U.abiertos = U.abiertos || {}; U.abiertos[d.vermsg] = !U.abiertos[d.vermsg]; vResumen();
+    if (U.abiertos[d.vermsg]) { try { await cargarTextos([d.vermsg]); } catch (e) { toast(errorTxt(e)); } if (U.tab === 'resumen') vResumen(); }
+    return;
+  }
   if (d.repest || b.id === 'rep-todos') {
     U.repDesde = $('rep-desde')?.value || ''; U.repHasta = $('rep-hasta')?.value || '';
+    U.repTextos = !!$('rep-textos')?.checked;
+    if (U.repTextos) {
+      const c = curso(U.resCurso), ests = d.repest ? [d.repest] : estDe(c?.id).map(x => x.id);
+      b.disabled = true; toast('Preparando los mensajes…');
+      try { await cargarTextos(D.coms.filter(h => ests.includes(h.estudiante_id)).map(h => h.id)); } catch (e) { toast(errorTxt(e)); }
+      b.disabled = false;
+    }
     if (U.repDesde && U.repHasta && U.repDesde > U.repHasta) { toast('La fecha «Desde» debe ser anterior a «Hasta»'); return; }
     U.repModo = d.repest ? 'estudiante' : 'todos'; U.repEst = d.repest || null; U.tab = 'reporte'; render(); scrollTo(0, 0); return;
   }
@@ -1906,7 +1939,7 @@ document.addEventListener('click', async ev => {
   if (b.id === 'inf-correo') {
     const e = estudiante(U.infEst); b.disabled = true;
     try { const r = await api('/api/enviar', { estudiante_id: e.id, tipo_nombre: 'Informe académico', asunto: `Informe académico - ${e.nombre} (${curso(e.curso_id)?.nombre || ''})`, cuerpo: textoInforme(e) });
-      if (!r.repetido) D.coms.unshift({ id: 'tmp' + Date.now(), estudiante_id: e.id, curso_id: e.curso_id, tipo_id: null, tipo_nombre: 'Informe académico', canal: 'correo', destino: r.destino, creado: new Date().toISOString() });
+      if (!r.repetido) D.coms.unshift({ id: r.id || 'tmp' + Date.now(), estudiante_id: e.id, curso_id: e.curso_id, tipo_id: null, tipo_nombre: 'Informe académico', canal: 'correo', destino: r.destino, creado: new Date().toISOString() });
       toast(r.repetido ? 'Este informe ya se envió hace poco' : 'Informe enviado a ' + r.destino); } catch (err) { toast(errorTxt(err)); }
     b.disabled = false; return;
   }
@@ -2088,6 +2121,7 @@ document.addEventListener('change', async ev => {
     if ($('cpp-acc')) $('cpp-acc').value = U.cpp.accTxt; return;
   }
   if (el.dataset.k && el.dataset.t) { exDe(el.dataset.t)[el.dataset.k] = el.value; vPanel(); return; }
+  if (id === 'rep-textos') { U.repTextos = el.checked; return; }
   if (id === 'res-curso') { U.resCurso = el.value; vResumen(); return; }
   if (id === 'n-asig') { U.nAsig = el.value; vNotas(); return; }
   if (id === 'w-archivo' && el.files?.[0]) {

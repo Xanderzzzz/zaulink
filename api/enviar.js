@@ -133,16 +133,15 @@ export default async function handler(req, res) {
       }
     }
 
-    await admin.from('comunicados').insert({
+    const fila = {
       docente_id: user.id, estudiante_id: est.id, curso_id: est.curso_id,
       tipo_id: tipo?.id || null, tipo_nombre: tipo?.nombre || String(b.tipo_nombre || '').slice(0, 120),
-      asunto, cuerpo, canal: 'correo', destino, estado: 'enviado', via,
-    }).then(r => r.error && /via/.test(r.error.message) ? admin.from('comunicados').insert({
-      docente_id: user.id, estudiante_id: est.id, curso_id: est.curso_id,
-      tipo_id: tipo?.id || null, tipo_nombre: tipo?.nombre || String(b.tipo_nombre || '').slice(0, 120),
-      asunto, cuerpo, canal: 'correo', destino, estado: 'enviado' }) : r);
+      asunto, cuerpo, canal: 'correo', destino, estado: 'enviado',
+    };
+    let ins = await admin.from('comunicados').insert({ ...fila, via }).select('id').single();
+    if (ins.error && /via/.test(ins.error.message || '')) ins = await admin.from('comunicados').insert(fila).select('id').single();
 
-    responder(res, 200, { ok: true, destino, via, desde: via === 'gmail' ? cuenta.email : '', aviso, usados: hoy + 1, limite });
+    responder(res, 200, { ok: true, id: ins.data?.id || null, destino, via, desde: via === 'gmail' ? cuenta.email : '', aviso, usados: hoy + 1, limite });
   } catch (err) {
     console.error(err);
     responder(res, err.status || 500, { error: err.message || 'Error del servidor' });
