@@ -63,7 +63,7 @@ export default async function handler(req, res) {
 
     await admin.from('comunicados').insert({
       docente_id: user.id, estudiante_id: est.id, curso_id: est.curso_id,
-      tipo_id: tipo?.id || null, tipo_nombre: tipo?.nombre || '',
+      tipo_id: tipo?.id || null, tipo_nombre: tipo?.nombre || String(b.tipo_nombre || '').slice(0, 120),
       asunto, cuerpo, canal: 'correo', destino, estado: 'enviado',
     });
 

@@ -17,7 +17,7 @@ const diaRapido = k => { const d = new Date(); if (k === 'man') d.setDate(d.getD
 const HRS = []; for (let m = 6 * 60; m <= 19 * 60; m += 15) HRS.push(String(m / 60 | 0).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'));
 const HORAS = ['1ra','2da','3ra','4ta','5ta','6ta','7ma','8va'].map(h => h + ' hora clase');
 const CAMPOS = { fecha_reunion: 'Fecha de la reunión', hora_reunion: 'Hora de la reunión', asignatura: 'Asignatura / módulo', horas: 'Horas de clase' };
-const VARS = ['estudiante','representante','curso','fecha_emision','fecha_reunion','hora_reunion','asignatura','horas','lugar','institucion','firma'];
+const VARS = ['estudiante','representante','curso','fecha_emision','fecha_reunion','hora_reunion','asignatura','horas','lugar','institucion','firma','promedio','trimestre','umbral','notas'];
 const hash = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
 const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 3500); };
 const correoOk = s => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(String(s || '').trim());
@@ -58,8 +58,8 @@ function leerNomina(filas) {
 
 // ---------- estado ----------
 let sb = null, sesion = null;
-const D = { perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [] };
-const U = { tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
+const D = { perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [], actividades: [], alertas: [], notas: {} };
+const U = { nCurso: null, nAsig: null, nTri: 1, infEst: null, infVolver: null, infObs: {}, tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
 
 const curso = id => D.cursos.find(c => c.id === id);
 const tipo = id => D.tipos.find(t => t.id === id);
@@ -124,15 +124,17 @@ async function cargarTodo() {
   app.innerHTML = '<div class="cargando">Cargando tus datos…</div>';
   try {
     const uid = sesion.user.id;
-    const [perfil, cursos, asignaturas, estudiantes, tipos, coms] = await Promise.all([
+    const [perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas] = await Promise.all([
       q(sb.from('perfiles').select('*').eq('id', uid).single()),
       q(sb.from('cursos').select('*').order('orden').order('nombre')),
       q(sb.from('asignaturas').select('*').order('orden').order('nombre')),
-      q(sb.from('estudiantes').select('*').order('nombre').limit(5000)),
+      todo(() => sb.from('estudiantes').select('*').order('nombre')),
       q(sb.from('tipos_comunicado').select('*').order('orden').order('creado')),
-      q(sb.from('comunicados').select('id,estudiante_id,curso_id,tipo_id,tipo_nombre,canal,destino,creado').order('creado', { ascending: false }).limit(5000)),
+      todo(() => sb.from('comunicados').select('id,estudiante_id,curso_id,tipo_id,tipo_nombre,canal,destino,creado').order('creado', { ascending: false })),
+      todo(() => sb.from('actividades').select('*').order('creado')).catch(() => []),
+      todo(() => sb.from('alertas').select('*').order('creado', { ascending: false })).catch(() => []),
     ]);
-    Object.assign(D, { perfil, cursos, asignaturas, estudiantes, tipos, coms });
+    Object.assign(D, { perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, notas: {} });
     U.cursoId = curso(U.cursoId) ? U.cursoId : cursos[0]?.id || null;
     U.curEd = curso(U.curEd) ? U.curEd : cursos[0]?.id || null;
     U.resCurso = curso(U.resCurso) ? U.resCurso : cursos[0]?.id || null;
@@ -170,14 +172,14 @@ function vLogin() {
 }
 
 // ---------- navegación ----------
-const TABS = [['panel', 'Panel'], ['resumen', 'Resumen'], ['cursos', 'Cursos y estudiantes'], ['plantillas', 'Plantillas'], ['perfil', 'Mi perfil']];
+const TABS = [['panel', 'Panel'], ['notas', 'Calificaciones'], ['resumen', 'Resumen'], ['cursos', 'Cursos y estudiantes'], ['plantillas', 'Plantillas'], ['perfil', 'Mi perfil']];
 function render() {
   $('cab').hidden = false;
   app.classList.remove('full');
   $('quien').textContent = (D.perfil.nombre || D.perfil.email || '') + (esAdmin() ? ' · administrador' : '');
   const tabs = esAdmin() ? [...TABS, ['admin', 'Docentes']] : TABS;
   $('nav').innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}" aria-current="${U.tab === k}">${l}</button>`).join('') + '<button id="salir">Salir</button>';
-  ({ panel: vPanel, resumen: vResumen, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin }[U.tab] || vPanel)();
+  ({ panel: vPanel, notas: vNotas, informe: vInforme, resumen: vResumen, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin }[U.tab] || vPanel)();
 }
 const avisoLicencia = () => licenciaOk() ? '' : `<div class="aviso mal"><span><b>Tu licencia no está activa${D.perfil.licencia_hasta ? ' (venció el ' + esc(fechaCorta(D.perfil.licencia_hasta)) + ')' : ''}.</b> Puedes ver tus datos, pero no enviar ni modificar. Comunícate con tu proveedor de ZauLink para renovarla.</span></div>`;
 
@@ -247,7 +249,7 @@ function vPanel() {
    <div class="contacto">${e ? `<span><b>Representante:</b> ${esc(e.representante || 'sin registrar')}</span><span><b>Correo:</b> ${esc(correo || 'sin registrar')}</span><span><b>WhatsApp:</b> ${esc(tel ? '+' + tel : 'sin registrar')}</span>` : '<span>Elige un estudiante para ver los datos de su representante.</span>'}</div>
    <p class="sample">Toca «Enviar correo» en el comunicado que corresponda; luego, si quieres, «WhatsApp» para enviar el mismo mensaje. Todo queda registrado en el Resumen.</p>
   </div>
-  <div class="acts">${D.tipos.filter(t => t.activo !== false).map(t => fila(t, e)).join('') || '<p class="vacio">No tienes tipos de comunicado. Créalos en «Plantillas».</p>'}</div>
+  <div class="acts">${D.tipos.filter(t => t.activo !== false && t.clave !== 'alerta_notas').map(t => fila(t, e)).join('') || '<p class="vacio">No tienes tipos de comunicado. Créalos en «Plantillas».</p>'}</div>
   </section>`;
 }
 
@@ -393,6 +395,12 @@ function vPerfil() {
    <label>Lugar de las reuniones<input id="pf-lugar" value="${esc(p.lugar)}"></label>
    <label>Correo donde recibes las respuestas de los representantes<input id="pf-correo_respuesta" type="email" value="${esc(p.correo_respuesta)}"></label>
    <label>Código de país para WhatsApp<input id="pf-pais" inputmode="numeric" value="${esc(p.pais)}"></label>
+   <h2 style="margin-top:8px">Calificaciones</h2>
+   <div class="row"><label>Nota mínima (bajo esta nota hay riesgo)<input id="pf-umbral" type="number" min="1" max="10" step="0.01" value="${esc(p.umbral ?? 7)}"></label>
+   <label>Peso de la evaluación formativa (%)<input id="pf-peso_formativa" type="number" min="0" max="100" step="1" value="${esc(p.peso_formativa ?? 70)}"></label></div>
+   <label class="check"><input type="checkbox" id="pf-alerta_auto" ${p.alerta_auto !== false ? 'checked' : ''}> Enviar automáticamente el aviso de bajo rendimiento por correo al representante</label>
+   <label>Notas mínimas registradas en el trimestre antes del aviso automático<input id="pf-alerta_min_notas" type="number" min="1" max="20" step="1" value="${esc(p.alerta_min_notas ?? 2)}"></label>
+   <p class="sample">La sumativa vale el resto (${esc(100 - Number(p.peso_formativa ?? 70))} %). El aviso automático se envía una sola vez por asignatura y trimestre; luego puedes reenviarlo desde Calificaciones.</p>
    <button class="pri" style="justify-self:start">Guardar perfil</button>
   </form>
   <div></div>
@@ -438,12 +446,260 @@ async function vAdmin() {
   </div></div>`;
 }
 
+// ---------- CALIFICACIONES ----------
+const ORD = ['primer', 'segundo', 'tercer'];
+const r2 = n => Math.round(n * 100) / 100;
+const f2 = n => n == null ? '' : Number(n).toFixed(2);
+const prom = v => v.reduce((a, b) => a + b, 0) / v.length;
+const umbral = () => Number(D.perfil?.umbral ?? 7);
+const pesoF = () => Math.min(100, Math.max(0, Number(D.perfil?.peso_formativa ?? 70))) / 100;
+const asignatura = id => D.asignaturas.find(a => a.id === id);
+const estudiante = id => D.estudiantes.find(e => e.id === id);
+
+// Trae todas las filas aunque pasen de 1000 (límite de Supabase por consulta)
+async function todo(armar) {
+  const out = [];
+  for (let i = 0; ; i += 1000) {
+    const r = await q(armar().range(i, i + 999));
+    out.push(...r);
+    if (r.length < 1000) return out;
+  }
+}
+
+const actsDe = (c, a, t) => D.actividades.filter(x => x.curso_id === c && x.asignatura_id === a && x.trimestre === t)
+  .sort((x, y) => (x.tipo === y.tipo ? 0 : x.tipo === 'formativa' ? -1 : 1) || (x.orden - y.orden) || String(x.creado).localeCompare(String(y.creado)));
+async function cargarNotas(cursoId, forzar) {
+  if (!cursoId || (D.notas[cursoId] && !forzar)) return;
+  const filas = await todo(() => sb.from('calificaciones').select('id,actividad_id,estudiante_id,nota').eq('curso_id', cursoId));
+  const m = new Map(); filas.forEach(f => { if (f.actividad_id && f.nota != null) m.set(f.actividad_id + '|' + f.estudiante_id, Number(f.nota)); });
+  D.notas[cursoId] = m;
+}
+const nota = (c, actId, estId) => D.notas[c]?.get(actId + '|' + estId);
+
+// Nota del trimestre: formativa y sumativa ponderadas (70/30 por defecto). Si solo hay un tipo, se usa ese.
+function promTri(c, a, t, estId) {
+  const conNota = actsDe(c, a, t).map(x => [x, nota(c, x.id, estId)]).filter(([, v]) => v != null);
+  if (!conNota.length) return null;
+  const F = conNota.filter(([x]) => x.tipo === 'formativa').map(([, v]) => v), S = conNota.filter(([x]) => x.tipo === 'sumativa').map(([, v]) => v);
+  const pf = F.length ? prom(F) : null, ps = S.length ? prom(S) : null;
+  const p = pf != null && ps != null ? pf * pesoF() + ps * (1 - pesoF()) : (pf ?? ps);
+  return { p: r2(p), F: pf != null ? r2(pf) : null, S: ps != null ? r2(ps) : null, n: conNota.length, notas: conNota };
+}
+function promAnual(c, a, estId) {
+  const ts = [1, 2, 3].map(t => promTri(c, a, t, estId)?.p).filter(v => v != null);
+  return ts.length ? r2(prom(ts)) : null;
+}
+const asigsDelCurso = c => D.asignaturas.filter(a => D.actividades.some(x => x.curso_id === c && x.asignatura_id === a.id));
+const alertaDe = (estId, a, t) => D.alertas.find(x => x.estudiante_id === estId && x.asignatura_id === a && x.trimestre === t);
+
+// Estudiantes bajo la nota mínima en el trimestre elegido (todas las asignaturas del curso)
+function enRiesgo(c, t) {
+  const out = [];
+  for (const e of estDe(c)) for (const a of asigsDelCurso(c)) {
+    const r = promTri(c, a.id, t, e.id);
+    if (r && r.p < umbral()) out.push({ e, a, t, r });
+  }
+  return out.sort((x, y) => x.r.p - y.r.p);
+}
+
+function valoresDe(e, extra = {}) {
+  const p = D.perfil;
+  return { estudiante: e.nombre, representante: e.representante || 'Representante legal', curso: curso(e.curso_id)?.nombre || '', fecha_emision: fechaLarga(),
+    lugar: p.lugar || p.institucion, institucion: p.institucion, firma: p.firma || p.nombre, docente: p.nombre, umbral: f2(umbral()), ...extra };
+}
+function mensajeAlerta(e, asigId, t) {
+  const tp = D.tipos.find(x => x.clave === 'alerta_notas');
+  const r = promTri(e.curso_id, asigId, t, e.id);
+  const notas = r ? r.notas.map(([x, v]) => `- ${x.nombre} (${x.tipo}): ${f2(v)}`).join('\n') : '';
+  const v = valoresDe(e, { asignatura: asignatura(asigId)?.nombre || '', trimestre: ORD[t - 1], promedio: f2(r?.p), notas });
+  const asunto = llenar(tp?.asunto || 'Aviso de bajo rendimiento académico - {estudiante} ({curso})', v);
+  const cuerpo = llenar(tp?.cuerpo || 'Su representado/a {estudiante} registra un promedio de {promedio}/10 en {asignatura} ({trimestre} trimestre).\n\n{notas}\n\n{firma}', v);
+  const tel = telefono(e.telefono);
+  return { tp, r, asunto, cuerpo, tel, correo: correoOk(e.correo) ? e.correo.trim() : '', wa: tel ? `https://wa.me/${tel}?text=${encodeURIComponent(cuerpo)}` : '' };
+}
+
+async function enviarAlerta(e, asigId, t, automatica) {
+  const M = mensajeAlerta(e, asigId, t);
+  if (!M.correo) { if (!automatica) toast('Este representante no tiene correo. Usa WhatsApp.'); return false; }
+  const r = await api('/api/enviar', { estudiante_id: e.id, tipo_id: M.tp?.id || null, tipo_nombre: 'Aviso de bajo rendimiento', asunto: M.asunto, cuerpo: M.cuerpo });
+  if (!r.repetido) D.coms.unshift({ id: 'tmp' + Date.now(), estudiante_id: e.id, curso_id: e.curso_id, tipo_id: M.tp?.id || null, tipo_nombre: 'Aviso de bajo rendimiento', canal: 'correo', destino: r.destino, creado: new Date().toISOString() });
+  const al = await q(sb.from('alertas').insert({ estudiante_id: e.id, asignatura_id: asigId, trimestre: t, promedio: M.r?.p, canal: 'correo', automatica: !!automatica }).select().single());
+  D.alertas.unshift(al);
+  toast((automatica ? 'Aviso automático de bajo rendimiento enviado a ' : 'Aviso enviado a ') + r.destino);
+  return true;
+}
+async function alertaWa(e, asigId, t) {
+  const M = mensajeAlerta(e, asigId, t);
+  try {
+    const c = await q(sb.from('comunicados').insert({ estudiante_id: e.id, curso_id: e.curso_id, tipo_id: M.tp?.id || null, tipo_nombre: 'Aviso de bajo rendimiento', asunto: M.asunto, cuerpo: M.cuerpo, canal: 'whatsapp', destino: '+' + M.tel }).select('id,estudiante_id,curso_id,tipo_id,tipo_nombre,canal,destino,creado').single());
+    D.coms.unshift(c);
+    const al = await q(sb.from('alertas').insert({ estudiante_id: e.id, asignatura_id: asigId, trimestre: t, promedio: M.r?.p, canal: 'whatsapp', automatica: false }).select().single());
+    D.alertas.unshift(al);
+  } catch {}
+  setTimeout(() => U.tab === 'notas' && vNotas(), 0);
+}
+
+// Aviso automático: cuando el promedio del trimestre baja de la nota mínima (una vez por asignatura y trimestre)
+const enCurso = new Set();
+function programarAlerta(estId, a, t) {
+  if (!D.perfil.alerta_auto || !licenciaOk()) return;
+  const k = estId + a + t;
+  clearTimeout(programarAlerta[k]);
+  programarAlerta[k] = setTimeout(async () => {
+    const e = estudiante(estId); if (!e) return;
+    const r = promTri(e.curso_id, a, t, estId);
+    if (!r || r.p >= umbral() || r.n < Math.max(1, Number(D.perfil.alerta_min_notas || 1))) return;
+    if (alertaDe(estId, a, t) || enCurso.has(k) || !correoOk(e.correo)) return;
+    enCurso.add(k);
+    try { await enviarAlerta(e, a, t, true); if (U.tab === 'notas') pintarRiesgo(); } catch (err) { toast('No se pudo enviar el aviso automático: ' + errorTxt(err)); }
+    finally { enCurso.delete(k); }
+  }, 2500);
+}
+
+function vNotas() {
+  if (!D.cursos.length || !D.asignaturas.length) {
+    app.innerHTML = avisoLicencia() + `<div class="panel"><h2>Calificaciones</h2><p>Para registrar notas necesitas al menos un curso con estudiantes y una asignatura. Créalos en <b>Cursos y estudiantes</b>.</p><button class="pri" data-tab="cursos" style="justify-self:start">Ir a Cursos y estudiantes</button></div>`;
+    return;
+  }
+  if (!curso(U.nCurso)) U.nCurso = U.cursoId || D.cursos[0].id;
+  if (!asignatura(U.nAsig)) U.nAsig = D.asignaturas.find(a => a.nombre === U.asig)?.id || D.asignaturas[0].id;
+  if (!D.notas[U.nCurso]) {
+    app.innerHTML = '<div class="cargando">Cargando calificaciones…</div>';
+    cargarNotas(U.nCurso).then(() => U.tab === 'notas' && vNotas()).catch(() => {});
+    return;
+  }
+  const c = U.nCurso, a = U.nAsig, t = U.nTri, ests = estDe(c), acts = actsDe(c, a, t);
+  const F = acts.filter(x => x.tipo === 'formativa'), S = acts.filter(x => x.tipo === 'sumativa');
+  const cab = x => `<th class="act"><span>${esc(x.nombre)}</span><small>${esc(fechaCorta(x.fecha))}</small><button class="sm x" data-delact="${x.id}" aria-label="Eliminar ${esc(x.nombre)}">${U.armado === 'act' + x.id ? '¿Borrar?' : '✕'}</button></th>`;
+  const celda = (x, e) => `<td><input class="nota" data-act="${x.id}" data-est="${e.id}" inputmode="decimal" value="${f2(nota(c, x.id, e.id))}" aria-label="${esc(x.nombre)} de ${esc(e.nombre)}"></td>`;
+  const p = D.perfil;
+  app.innerHTML = avisoLicencia() + `<div class="notas">
+  <div class="panel side">
+   <h2>Calificaciones</h2>
+   <div><b class="lbl">Curso / paralelo</b><div class="cursos">${D.cursos.map(x => `<button data-ncurso="${x.id}" aria-pressed="${x.id === c}">${esc(x.nombre)}</button>`).join('')}</div></div>
+   <label>Asignatura / módulo<select id="n-asig">${D.asignaturas.map(x => `<option value="${x.id}" ${x.id === a ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
+   <div><b class="lbl">Trimestre</b><div class="cursos">${[1, 2, 3].map(n => `<button data-ntri="${n}" aria-pressed="${n === t}">${n}.º</button>`).join('')}</div></div>
+   <form id="f-act" class="grid1">
+    <b class="lbl">Nueva actividad</b>
+    <input id="na-nombre" placeholder="Ej.: Lección 1, Tarea 3, Proyecto" required>
+    <div class="row"><select id="na-tipo" style="flex:1 1 130px"><option value="formativa">Formativa (${r2(pesoF() * 100)} %)</option><option value="sumativa">Sumativa (${r2(100 - pesoF() * 100)} %)</option></select><input type="date" id="na-fecha" value="${iso(new Date())}" style="flex:1 1 150px"></div>
+    <button class="pri">Agregar columna</button>
+   </form>
+   <p class="sample">Nota mínima: <b>${f2(umbral())}</b> · Aviso automático: <b>${p.alerta_auto ? 'activado' : 'desactivado'}</b>. Puedes cambiarlo en Mi perfil.</p>
+  </div>
+  <div class="panel">
+   <h2>${esc(asignatura(a)?.nombre || '')} · ${esc(curso(c)?.nombre || '')} · ${t}.º trimestre</h2>
+   ${acts.length ? `<div class="scroll cuadro"><table class="tnotas"><thead><tr><th class="fijo">Estudiante</th>${F.map(cab).join('')}${F.length ? '<th class="calc">Prom. formativa</th>' : ''}${S.map(cab).join('')}${S.length ? '<th class="calc">Prom. sumativa</th>' : ''}<th class="calc">Nota trimestre</th><th></th></tr></thead><tbody>
+   ${ests.map(e => `<tr data-fila="${e.id}"><td class="fijo">${esc(e.nombre)}</td>${F.map(x => celda(x, e)).join('')}${F.length ? `<td class="calc" data-pf="${e.id}"></td>` : ''}${S.map(x => celda(x, e)).join('')}${S.length ? `<td class="calc" data-ps="${e.id}"></td>` : ''}<td class="calc fuerte" data-pt="${e.id}"></td><td><button class="sm" data-informe="${e.id}">Informe</button></td></tr>`).join('')}
+   </tbody></table></div>
+   <p class="sample">Escribe la nota y pasa a la siguiente con Enter. Se guarda sola. En rojo, los promedios menores a ${f2(umbral())}.</p>`
+   : `<p class="vacio">Aún no hay actividades en este trimestre. Agrega la primera columna a la izquierda (por ejemplo, «Lección 1»).</p>`}
+  </div>
+  <div class="panel riesgo" id="riesgo"></div>
+  </div>`;
+  ests.forEach(e => pintarFila(e.id));
+  pintarRiesgo();
+}
+
+function pintarFila(estId) {
+  const r = promTri(U.nCurso, U.nAsig, U.nTri, estId), bajo = v => v != null && v < umbral();
+  const set = (sel, v) => { const el = app.querySelector(sel); if (el) { el.textContent = f2(v); el.classList.toggle('bajo', bajo(v)); } };
+  set(`[data-pf="${estId}"]`, r?.F); set(`[data-ps="${estId}"]`, r?.S); set(`[data-pt="${estId}"]`, r?.p);
+}
+
+function pintarRiesgo() {
+  const box = $('riesgo'); if (!box) return;
+  const lista = enRiesgo(U.nCurso, U.nTri);
+  box.innerHTML = `<h2>Estudiantes en riesgo · ${U.nTri}.º trimestre</h2>
+   <p style="margin:0">${lista.length ? `${lista.length} caso${lista.length > 1 ? 's' : ''} con promedio menor a ${f2(umbral())} en ${esc(curso(U.nCurso)?.nombre || '')}.` : '¡Ningún estudiante bajo la nota mínima en este trimestre!'}</p>
+   ${lista.map(({ e, a, t, r }) => {
+     const al = alertaDe(e.id, a.id, t), M = mensajeAlerta(e, a.id, t);
+     const est = al ? `✓ Aviso enviado por ${al.canal === 'whatsapp' ? 'WhatsApp' : 'correo'}${al.automatica ? ' (automático)' : ''} el ${esc(fechaCorta(iso(new Date(al.creado))))}` : (M.correo || M.tel ? 'Aviso pendiente' : 'Sin correo ni teléfono del representante');
+     return `<div class="rfila"><div><b>${esc(e.nombre)}</b><br><small>${esc(a.nombre)} · promedio <span class="bajo">${f2(r.p)}</span> · ${est}</small></div>
+      <div class="acciones"><button class="sm pri" data-alerta="${e.id}|${a.id}|${t}" ${M.correo && licenciaOk() ? '' : 'disabled'}>${al ? 'Reenviar correo' : 'Enviar aviso'}</button>
+      <a class="btn sm wa" data-alertawa="${e.id}|${a.id}|${t}" href="${esc(M.wa || '#')}" target="_blank" rel="noopener" aria-disabled="${!(M.wa && licenciaOk())}">WhatsApp</a>
+      <button class="sm" data-informe="${e.id}">Informe</button></div></div>`;
+   }).join('')}`;
+}
+
+async function guardarNota(el) {
+  const actId = el.dataset.act, estId = el.dataset.est, c = U.nCurso;
+  const txt = el.value.trim().replace(',', '.');
+  const antes = nota(c, actId, estId);
+  if (txt === '') {
+    if (antes == null) return;
+    try { await q(sb.from('calificaciones').delete().eq('actividad_id', actId).eq('estudiante_id', estId)); D.notas[c].delete(actId + '|' + estId); marcar(el, true); }
+    catch { el.value = f2(antes); }
+  } else {
+    const v = Number(txt);
+    if (!isFinite(v) || v < 0 || v > 10) { toast('La nota debe estar entre 0 y 10'); el.value = f2(antes); el.focus(); return; }
+    if (antes != null && r2(v) === r2(antes)) { el.value = f2(antes); return; }
+    try {
+      await q(sb.from('calificaciones').upsert({ actividad_id: actId, estudiante_id: estId, nota: r2(v) }, { onConflict: 'actividad_id,estudiante_id' }));
+      D.notas[c].set(actId + '|' + estId, r2(v)); el.value = f2(v); marcar(el, true);
+    } catch { el.value = f2(antes); return; }
+  }
+  pintarFila(estId); pintarRiesgo();
+  programarAlerta(estId, U.nAsig, U.nTri);
+}
+function marcar(el, ok) { el.style.borderColor = ok ? '#1fbf6b' : '#e5484d'; setTimeout(() => el.style.borderColor = '', 900); }
+
+// ---------- INFORME POR ESTUDIANTE ----------
+async function abrirInforme(estId) {
+  U.infEst = estId; U.infVolver = U.tab === 'informe' ? U.infVolver : U.tab; U.tab = 'informe';
+  const e = estudiante(estId); if (!e) return;
+  app.innerHTML = '<div class="cargando">Preparando informe…</div>';
+  try { await cargarNotas(e.curso_id); } catch { return; }
+  render(); scrollTo(0, 0);
+}
+function textoInforme(e) {
+  const c = e.curso_id, p = D.perfil, lin = [];
+  lin.push(`${p.institucion || ''}`.trim(), 'INFORME ACADÉMICO', `Fecha de emisión: ${fechaLarga()}`, '', `Estudiante: ${e.nombre}`, `Curso: ${curso(c)?.nombre || ''}`, `Representante: ${e.representante || ''}`, '');
+  for (const a of asigsDelCurso(c)) {
+    const ts = [1, 2, 3].map(t => promTri(c, a.id, t, e.id)?.p), an = promAnual(c, a.id, e.id);
+    lin.push(`${a.nombre}: T1 ${f2(ts[0]) || '—'} · T2 ${f2(ts[1]) || '—'} · T3 ${f2(ts[2]) || '—'} · Promedio ${f2(an) || '—'}${an != null && an < umbral() ? ' (bajo la nota mínima)' : ''}`);
+  }
+  const obs = $('inf-obs')?.value.trim();
+  if (obs) lin.push('', 'Observaciones:', obs);
+  lin.push('', 'Atentamente,', p.firma || p.nombre || '');
+  return lin.filter((l, i) => i || l).join('\n');
+}
+function vInforme() {
+  const e = estudiante(U.infEst);
+  if (!e || !D.notas[e.curso_id]) { U.tab = U.infVolver || 'notas'; return render(); }
+  const c = e.curso_id, p = D.perfil, asigs = asigsDelCurso(c), tel = telefono(e.telefono);
+  const coms = D.coms.filter(x => x.estudiante_id === e.id);
+  const celdaP = v => `<td class="n ${v != null && v < umbral() ? 'bajo' : ''}">${v == null ? '—' : f2(v)}</td>`;
+  app.innerHTML = `<div class="noprint row" style="margin-bottom:14px"><button data-volver="1">← Volver</button><button class="pri" id="inf-imprimir">Imprimir o guardar PDF</button><button id="inf-correo" ${correoOk(e.correo) && licenciaOk() ? '' : 'disabled'}>Enviar al representante por correo</button><a class="btn wa" id="inf-wa" href="#" target="_blank" rel="noopener" aria-disabled="${!(tel && licenciaOk())}">WhatsApp</a></div>
+  <article class="informe">
+   <header class="inf-cab"><div><div class="inf-inst">${esc(p.institucion || '')}</div><h1>Informe académico</h1><div class="sample">Emitido el ${esc(fechaLarga())}</div></div><div class="marca">Zau<span>Link</span></div></header>
+   <dl class="inf-datos"><div><dt>Estudiante</dt><dd>${esc(e.nombre)}</dd></div><div><dt>Curso</dt><dd>${esc(curso(c)?.nombre || '')}</dd></div><div><dt>Representante</dt><dd>${esc(e.representante || '—')}</dd></div><div><dt>Docente</dt><dd>${esc(p.nombre || '')}</dd></div></dl>
+   <h2>Calificaciones</h2>
+   ${asigs.length ? `<div class="scroll"><table><thead><tr><th>Asignatura</th><th>1.º trim.</th><th>2.º trim.</th><th>3.º trim.</th><th>Promedio</th><th>Estado</th></tr></thead><tbody>
+   ${asigs.map(a => { const an = promAnual(c, a.id, e.id); return `<tr><td>${esc(a.nombre)}</td>${[1, 2, 3].map(t => celdaP(promTri(c, a.id, t, e.id)?.p)).join('')}${celdaP(an)}<td>${an == null ? '—' : an < umbral() ? '<span class="estado no">En riesgo</span>' : '<span class="estado si">Alcanza</span>'}</td></tr>`; }).join('')}
+   </tbody></table></div>
+   <p class="sample">Nota trimestral: formativa ${r2(pesoF() * 100)} % y sumativa ${r2(100 - pesoF() * 100)} %. Promedio: media de los trimestres con notas. Nota mínima: ${f2(umbral())}/10.</p>
+   ${asigs.map(a => [1, 2, 3].map(t => { const r = promTri(c, a.id, t, e.id); return r ? `<details class="inf-det"><summary>${esc(a.nombre)} · ${t}.º trimestre · ${f2(r.p)}</summary><ul>${r.notas.map(([x, v]) => `<li>${esc(x.nombre)} <small>(${x.tipo}, ${esc(fechaCorta(x.fecha))})</small>: <b>${f2(v)}</b></li>`).join('')}</ul></details>` : ''; }).join('')).join('')}`
+   : '<p class="vacio">Aún no hay calificaciones registradas para este curso.</p>'}
+   <h2>Comunicados enviados al representante (${coms.length})</h2>
+   ${coms.length ? `<ul class="hist">${coms.slice(0, 40).map(h => { const d = new Date(h.creado); return `<li><span>${esc(tipo(h.tipo_id)?.nombre || h.tipo_nombre || 'Comunicado')}</span><small>${h.canal === 'whatsapp' ? 'WhatsApp' : 'Correo'} · ${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)} ${d.getFullYear()}</small></li>`; }).join('')}</ul>` : '<p class="vacio">Ninguno.</p>'}
+   <h2>Observaciones</h2>
+   <textarea id="inf-obs" rows="4" placeholder="Escribe aquí recomendaciones o compromisos (opcional)">${esc(U.infObs?.[e.id] || '')}</textarea>
+   <div class="inf-firma"><div class="linea"></div><div>${esc(p.firma || p.nombre || '').replace(/\n/g, '<br>')}</div></div>
+  </article>`;
+  actualizarWaInforme();
+}
+function actualizarWaInforme() {
+  const e = estudiante(U.infEst), a = $('inf-wa'), tel = telefono(e?.telefono);
+  if (a && tel) a.href = `https://wa.me/${tel}?text=${encodeURIComponent(textoInforme(e))}`;
+}
+
 // ---------- eventos ----------
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('button,a'); if (!b) return;
   const d = b.dataset;
   const armados = ['c-borrar', 't-borrar', 't-reset'];
-  if (U.armado && !armados.includes(b.id) && !d.dele) U.armado = '';
+  if (U.armado && !armados.includes(b.id) && !d.dele && !d.delact && !d.delasig) U.armado = '';
   if (b.id === 'salir') { await sb?.auth.signOut(); Object.assign(U, { estId: null, ex: {}, enviados: {}, ultimo: null, admin: null, tab: 'panel' }); vLogin(); return; }
   if (b.id === 'reintentar') { cargarTodo(); return; }
   if (d.tab) { U.tab = d.tab; U.claveNueva = null; if (d.tab === 'admin') U.admin = null; render(); scrollTo(0, 0); return; }
@@ -455,6 +711,34 @@ document.addEventListener('click', async ev => {
   if (d.ver) { U.ver = U.ver === d.ver ? null : d.ver; vPanel(); return; }
   if (d.dia && d.t) { exDe(d.t).fecha_reunion = diaRapido(d.dia); vPanel(); return; }
   if (d.hora && d.t) { const x = exDe(d.t); x.horas = HORAS.filter(h => h === d.hora ? !x.horas.includes(h) : x.horas.includes(h)); vPanel(); return; }
+
+  // Calificaciones
+  if (d.ncurso) { U.nCurso = d.ncurso; vNotas(); return; }
+  if (d.ntri) { U.nTri = Number(d.ntri); vNotas(); return; }
+  if (d.delact) {
+    if (U.armado !== 'act' + d.delact) { U.armado = 'act' + d.delact; vNotas(); return; }
+    await q(sb.from('actividades').delete().eq('id', d.delact));
+    D.actividades = D.actividades.filter(x => x.id !== d.delact); for (const k of [...(D.notas[U.nCurso]?.keys() || [])]) if (k.startsWith(d.delact + '|')) D.notas[U.nCurso].delete(k);
+    U.armado = ''; toast('Actividad eliminada'); vNotas(); return;
+  }
+  if (d.alerta) { const [eid, aid, t] = d.alerta.split('|'); b.disabled = true; try { await enviarAlerta(estudiante(eid), aid, Number(t), false); } catch (err) { toast(errorTxt(err)); } pintarRiesgo(); return; }
+  if (d.alertawa) { if (b.getAttribute('aria-disabled') === 'true') { ev.preventDefault(); return; } const [eid, aid, t] = d.alertawa.split('|'); alertaWa(estudiante(eid), aid, Number(t)); return; }
+  if (d.informe) { abrirInforme(d.informe); return; }
+  if (d.volver) { U.tab = U.infVolver || 'notas'; render(); return; }
+  if (b.id === 'inf-imprimir') { app.querySelectorAll('details.inf-det').forEach(x => x.open = true); if (window.ZauLinkApp?.imprimir) window.ZauLinkApp.imprimir(); else window.print(); return; }
+  if (b.id === 'inf-correo') {
+    const e = estudiante(U.infEst); b.disabled = true;
+    try { const r = await api('/api/enviar', { estudiante_id: e.id, tipo_nombre: 'Informe académico', asunto: `Informe académico - ${e.nombre} (${curso(e.curso_id)?.nombre || ''})`, cuerpo: textoInforme(e) });
+      if (!r.repetido) D.coms.unshift({ id: 'tmp' + Date.now(), estudiante_id: e.id, curso_id: e.curso_id, tipo_id: null, tipo_nombre: 'Informe académico', canal: 'correo', destino: r.destino, creado: new Date().toISOString() });
+      toast(r.repetido ? 'Este informe ya se envió hace poco' : 'Informe enviado a ' + r.destino); } catch (err) { toast(errorTxt(err)); }
+    b.disabled = false; return;
+  }
+  if (b.id === 'inf-wa') {
+    if (b.getAttribute('aria-disabled') === 'true') { ev.preventDefault(); return; }
+    actualizarWaInforme(); const e = estudiante(U.infEst);
+    sb.from('comunicados').insert({ estudiante_id: e.id, curso_id: e.curso_id, tipo_nombre: 'Informe académico', asunto: 'Informe académico', cuerpo: textoInforme(e), canal: 'whatsapp', destino: '+' + telefono(e.telefono) }).select('id,estudiante_id,curso_id,tipo_id,tipo_nombre,canal,destino,creado').single().then(({ data }) => data && D.coms.unshift(data));
+    return;
+  }
 
   // Resumen
   if (d.delh) {
@@ -495,7 +779,11 @@ document.addEventListener('click', async ev => {
     return;
   }
   if (b.id === 'c-cancelar') { U.archivo = null; vCursos(); return; }
-  if (d.delasig) { await q(sb.from('asignaturas').delete().eq('id', d.delasig)); D.asignaturas = D.asignaturas.filter(a => a.id !== d.delasig); vCursos(); return; }
+  if (d.delasig) {
+    if (U.armado !== 'a' + d.delasig) { U.armado = 'a' + d.delasig; toast('Toca ✕ otra vez para eliminar la asignatura y todas sus calificaciones'); return; }
+    await q(sb.from('asignaturas').delete().eq('id', d.delasig)); D.asignaturas = D.asignaturas.filter(a => a.id !== d.delasig);
+    D.actividades = D.actividades.filter(x => x.asignatura_id !== d.delasig); D.notas = {}; U.armado = ''; vCursos(); return;
+  }
 
   // Plantillas
   if (d.ted) { U.tipoEd = d.ted; vPlantillas(); return; }
@@ -552,6 +840,11 @@ document.addEventListener('submit', async ev => {
       const c = await q(sb.from('cursos').insert({ nombre: n, orden: D.cursos.length + 1 }).select().single());
       D.cursos.push(c); U.curEd = c.id; if (!U.cursoId) U.cursoId = c.id; if (!U.resCurso) U.resCurso = c.id; vCursos();
     }
+    if (f.id === 'f-act') {
+      const nombre = $('na-nombre').value.trim(); if (!nombre) return;
+      const a = await q(sb.from('actividades').insert({ curso_id: U.nCurso, asignatura_id: U.nAsig, trimestre: U.nTri, tipo: $('na-tipo').value, nombre, fecha: $('na-fecha').value || iso(new Date()), orden: actsDe(U.nCurso, U.nAsig, U.nTri).length + 1 }).select().single());
+      D.actividades.push(a); vNotas(); app.querySelector(`input.nota[data-act="${a.id}"]`)?.focus(); return;
+    }
     if (f.id === 'f-asig') {
       const n = $('nueva-asig').value.trim(); if (!n) return;
       const a = await q(sb.from('asignaturas').insert({ nombre: n, orden: D.asignaturas.length + 1 }).select().single());
@@ -559,6 +852,9 @@ document.addEventListener('submit', async ev => {
     }
     if (f.id === 'f-perfil') {
       const cambios = {}; ['nombre', 'firma', 'institucion', 'lugar', 'correo_respuesta', 'pais'].forEach(k => cambios[k] = $('pf-' + k).value.trim());
+      const num = (k, min, max, def) => { const v = Number(String($('pf-' + k).value).replace(',', '.')); return isFinite(v) && v >= min && v <= max ? v : def; };
+      cambios.umbral = num('umbral', 1, 10, 7); cambios.peso_formativa = num('peso_formativa', 0, 100, 70); cambios.alerta_min_notas = Math.round(num('alerta_min_notas', 1, 20, 2));
+      cambios.alerta_auto = $('pf-alerta_auto').checked;
       await q(sb.from('perfiles').update(cambios).eq('id', D.perfil.id)); Object.assign(D.perfil, cambios); toast('Perfil guardado'); render();
     }
     if (f.id === 'f-clave') {
@@ -579,6 +875,8 @@ document.addEventListener('change', async ev => {
   if (id === 'p-asig') { U.asig = el.value; vPanel(); return; }
   if (el.dataset.k && el.dataset.t) { exDe(el.dataset.t)[el.dataset.k] = el.value; vPanel(); return; }
   if (id === 'res-curso') { U.resCurso = el.value; vResumen(); return; }
+  if (id === 'n-asig') { U.nAsig = el.value; vNotas(); return; }
+  if (el.classList?.contains('nota')) { guardarNota(el); return; }
   if (id === 'c-hoja') { U.archivo.hoja = el.value; vCursos(); return; }
   if (id === 'c-archivo' && el.files[0]) {
     const f = el.files[0];
@@ -603,6 +901,19 @@ document.addEventListener('change', async ev => {
     try { await api('/api/admin', { accion: 'actualizar', id: did, [campo]: val }); Object.assign(U.admin.find(x => x.id === did), { [campo]: val }); toast('Guardado'); vAdmin(); } catch (e) { toast(e.message); }
   }
 });
+
+document.addEventListener('keydown', ev => {
+  const el = ev.target;
+  if (ev.key === 'Enter' && el.classList?.contains('nota')) {
+    ev.preventDefault();
+    const sig = el.closest('tr')?.nextElementSibling?.querySelector(`input.nota[data-act="${el.dataset.act}"]`);
+    if (sig) { sig.focus(); sig.select(); } else el.blur();
+  }
+});
+document.addEventListener('input', ev => {
+  if (ev.target.id === 'inf-obs') { U.infObs[U.infEst] = ev.target.value; clearTimeout(U.tObs); U.tObs = setTimeout(actualizarWaInforme, 300); }
+});
+document.addEventListener('focusin', ev => { if (ev.target.classList?.contains('nota')) ev.target.select(); });
 
 document.addEventListener('click', ev => { const el = ev.target; if (el.matches?.('input[type=date]')) { try { el.showPicker(); } catch {} } });
 

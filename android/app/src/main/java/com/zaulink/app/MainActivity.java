@@ -7,7 +7,10 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
+import android.print.PrintAttributes;
+import android.print.PrintManager;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -49,6 +52,9 @@ public class MainActivity extends Activity {
         s.setUserAgentString(s.getUserAgentString() + " ZauLinkApp/1.0");
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+
+        // Permite a la página pedir «Imprimir o guardar PDF» (informe del estudiante)
+        web.addJavascriptInterface(new Puente(), "ZauLinkApp");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -94,6 +100,18 @@ public class MainActivity extends Activity {
 
         if (estado != null) web.restoreState(estado);
         else web.loadUrl(INICIO);
+    }
+
+    private class Puente {
+        @JavascriptInterface
+        public void imprimir() {
+            runOnUiThread(() -> {
+                PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
+                if (pm == null) return;
+                pm.print("Informe ZauLink", web.createPrintDocumentAdapter("Informe ZauLink"),
+                        new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
+            });
+        }
     }
 
     private boolean esPropio(Uri uri) {

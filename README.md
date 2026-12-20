@@ -12,7 +12,7 @@ Seguimiento académico y comunicación con representantes. Cada docente entra co
 ## Puesta en marcha (una sola vez)
 
 ### 1. Supabase: base de datos
-1. En tu proyecto de Supabase, abre **SQL Editor → New query**, pega todo el contenido de `supabase/schema.sql` y presiona **Run**.
+1. En tu proyecto de Supabase, abre **SQL Editor → New query**, pega todo el contenido de `supabase/schema.sql` y presiona **Run**. Repite lo mismo con `supabase/permisos.sql` y luego con `supabase/02_calificaciones.sql`.
 2. En **Authentication → Sign In / Providers**, desactiva **Allow new users to sign up**. Así solo tú creas las cuentas de los docentes.
 3. En **Authentication → URL Configuration**, pon:
    - **Site URL:** `https://zaulink.com`
@@ -64,6 +64,9 @@ Seguimiento académico y comunicación con representantes. Cada docente entra co
 ## Límites del plan gratuito
 - **Resend:** 100 correos al día y 3.000 al mes en total. Cuando tengas más clientes, sube al plan Pro.
 - **Supabase gratuito:** pausa el proyecto tras 1 semana sin uso. Con clientes reales, pasa al plan Pro.
+
+## Calificaciones
+En la pestaña **Calificaciones** cada docente crea las actividades de cada trimestre (formativas o sumativas) y escribe las notas. La nota del trimestre pondera formativa y sumativa (70/30 por defecto, editable en Mi perfil). Los estudiantes bajo la nota mínima aparecen en «Estudiantes en riesgo», y si el aviso automático está activado se envía un correo al representante una vez por asignatura y trimestre. Desde cada estudiante se abre su **Informe académico** para imprimir, guardar en PDF o enviar.
 
 ## Preparado para crecer
 La base de datos ya incluye las tablas `periodos` y `calificaciones`. Sirven para agregar más adelante el registro de notas, la detección de bajo rendimiento y los informes automáticos.
