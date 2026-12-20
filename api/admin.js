@@ -1,6 +1,7 @@
 // Panel de administrador: crear docentes, licencias, contraseñas.
 import { adminClient, responder, leerCuerpo, usuarioActual, correoValido } from './_lib.js';
 
+const MODULOS = ['calificaciones'];
 const fecha = s => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null);
 
 export default async function handler(req, res) {
@@ -13,7 +14,7 @@ export default async function handler(req, res) {
 
     if (b.accion === 'listar') {
       const { data: perfiles, error } = await admin.from('perfiles')
-        .select('id,email,nombre,institucion,rol,activo,licencia_hasta,plan,notas_admin,creado').order('creado', { ascending: false });
+        .select('*').order('creado', { ascending: false });
       if (error) throw error;
       const hace30 = new Date(Date.now() - 30 * 864e5).toISOString();
       const filas = await Promise.all(perfiles.map(async p => {
@@ -36,7 +37,9 @@ export default async function handler(req, res) {
         user_metadata: { nombre: String(b.nombre || '').slice(0, 120), licencia_hasta: fecha(b.licencia_hasta) || '' },
       });
       if (error) return responder(res, 400, { error: error.message.includes('already') ? 'Ya existe un usuario con ese correo' : error.message });
-      if (b.plan) await admin.from('perfiles').update({ plan: String(b.plan).slice(0, 40) }).eq('id', data.user.id);
+      const extra = {}; if (b.plan) extra.plan = String(b.plan).slice(0, 40);
+      if (Array.isArray(b.modulos)) extra.modulos = b.modulos.filter(m => MODULOS.includes(m));
+      if (Object.keys(extra).length) await admin.from('perfiles').update(extra).eq('id', data.user.id);
       return responder(res, 200, { ok: true, id: data.user.id });
     }
 
@@ -47,6 +50,7 @@ export default async function handler(req, res) {
       if ('licencia_hasta' in b) cambios.licencia_hasta = fecha(b.licencia_hasta);
       if ('plan' in b) cambios.plan = String(b.plan || '').slice(0, 40);
       if ('notas_admin' in b) cambios.notas_admin = String(b.notas_admin || '').slice(0, 1000);
+      if ('modulos' in b) cambios.modulos = (Array.isArray(b.modulos) ? b.modulos : []).filter(m => MODULOS.includes(m));
       const { error } = await admin.from('perfiles').update(cambios).eq('id', b.id);
       if (error) throw error;
       return responder(res, 200, { ok: true });

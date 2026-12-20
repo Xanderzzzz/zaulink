@@ -1,7 +1,7 @@
 // Entrega a la aplicación los datos PÚBLICOS de conexión con Supabase.
-import { env, responder, supabaseUrl, clave, tipoClave, claveRecortada } from './_lib.js';
+import { env, responder, supabaseUrl, clave, tipoClave, claveRecortada, adminClient } from './_lib.js';
 
-export default function handler(req, res) {
+export default async function handler(req, res) {
   const url = supabaseUrl();
   const anonKey = clave('SUPABASE_ANON_KEY');
   if (!url || !anonKey) return responder(res, 500, { error: 'Falta configurar SUPABASE_URL y SUPABASE_ANON_KEY en Vercel' });
@@ -14,5 +14,11 @@ export default function handler(req, res) {
   const srv = tipoClave(clave('SUPABASE_SERVICE_ROLE_KEY'));
   if (srv !== 'service_role') return responder(res, 500, { error: 'SUPABASE_SERVICE_ROLE_KEY no es la clave secreta (service_role / secret). Revísala en Vercel.' });
   res.setHeader('Cache-Control', 'no-store');
-  responder(res, 200, { url, anonKey, marca: env('NOMBRE_MARCA', 'ZauLink') });
+  // Contacto del administrador (para que los docentes pidan módulos o renovaciones)
+  let contacto = null;
+  try {
+    const { data } = await adminClient().from('perfiles').select('nombre,correo_respuesta,email,telefono').eq('rol', 'admin').order('creado').limit(1);
+    if (data?.[0]) contacto = { nombre: data[0].nombre || 'ZauLink', correo: data[0].correo_respuesta || data[0].email || '', telefono: data[0].telefono || '' };
+  } catch {}
+  responder(res, 200, { url, anonKey, marca: env('NOMBRE_MARCA', 'ZauLink'), contacto });
 }

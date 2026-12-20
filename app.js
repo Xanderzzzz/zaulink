@@ -59,6 +59,7 @@ function leerNomina(filas) {
 }
 
 // ---------- estado ----------
+let CONTACTO = null;
 let sb = null, sesion = null;
 const D = { perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [], actividades: [], alertas: [], notas: {} };
 const U = { plTab: 'comunicados', fmt: null, fmtCambios: false, fmtFoco: 'intro', nCurso: null, nAsig: null, nTri: 1, infEst: null, infVolver: null, infObs: {}, tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
@@ -69,6 +70,8 @@ const estDe = cid => D.estudiantes.filter(e => e.curso_id === cid).sort((a, b) =
 const alumno = () => D.estudiantes.find(e => e.id === U.estId && e.curso_id === U.cursoId);
 const conteo = (estId, tipoId) => D.coms.filter(c => c.estudiante_id === estId && (!tipoId || c.tipo_id === tipoId)).length;
 const licenciaOk = () => { const p = D.perfil; if (!p || !p.activo) return false; return !p.licencia_hasta || p.licencia_hasta >= iso(new Date()); };
+const modulo = m => D.perfil?.rol === 'admin' || (D.perfil?.modulos || []).includes(m);
+const CANDADO = '<svg class="candado-ico" viewBox="0 0 24 24" aria-label="bloqueado"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 0 1 6 0v3z"/></svg>';
 const esAdmin = () => D.perfil?.rol === 'admin';
 
 function telefono(raw) {
@@ -106,7 +109,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 18;
+const VERSION = 19;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -123,6 +126,7 @@ async function iniciar() {
     const cfg = await fetch('/api/config').then(r => r.json());
     if (!cfg.url) throw new Error(cfg.error || 'Configuración incompleta');
     sb = supabase.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: true, autoRefreshToken: true } });
+    CONTACTO = cfg.contacto || null;
   } catch (e) {
     app.innerHTML = `<div class="cargando"><p>No se pudo conectar con el servidor. ${esc(e.message)}</p></div>`;
     return;
@@ -194,7 +198,7 @@ function render() {
   app.classList.remove('full');
   $('quien').textContent = (D.perfil.nombre || D.perfil.email || '') + (esAdmin() ? ' · administrador' : '');
   const tabs = esAdmin() ? [...TABS, ['admin', 'Docentes']] : TABS;
-  $('nav').innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}" aria-current="${U.tab === k}">${l}</button>`).join('') + '<button id="salir">Salir</button>';
+  $('nav').innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}" aria-current="${U.tab === k}">${l}${k === 'notas' && !modulo('calificaciones') ? ' ' + CANDADO : ''}</button>`).join('') + '<button id="salir">Salir</button>';
   ({ panel: vPanel, notas: vNotas, informe: vInforme, resumen: vResumen, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin }[U.tab] || vPanel)();
 }
 const avisoLicencia = () => licenciaOk() ? '' : `<div class="aviso mal"><span><b>Tu licencia no está activa${D.perfil.licencia_hasta ? ' (venció el ' + esc(fechaCorta(D.perfil.licencia_hasta)) + ')' : ''}.</b> Puedes ver tus datos, pero no enviar ni modificar. Comunícate con tu proveedor de ZauLink para renovarla.</span></div>`;
@@ -388,7 +392,7 @@ function vPlantillas() {
   const t = tipo(U.tipoEd);
   app.innerHTML = avisoLicencia() + plSelector() + `<div class="two">
   <div class="panel side"><h2>Tipos de comunicado</h2>
-   ${D.tipos.map(x => `<button class="item" data-ted="${x.id}" aria-pressed="${x.id === U.tipoEd}">${esc(x.nombre)}</button>`).join('')}
+   ${D.tipos.filter(x => x.clave !== 'alerta_notas' || modulo('calificaciones')).map(x => `<button class="item" data-ted="${x.id}" aria-pressed="${x.id === U.tipoEd}">${esc(x.nombre)}</button>`).join('')}
    <button class="pri" id="t-nuevo">Nuevo tipo</button>
    <button id="t-reset">${U.armado === 'reset' ? '¿Seguro? Se reemplazan todas' : 'Restaurar plantillas originales'}</button>
   </div>
@@ -417,12 +421,13 @@ function vPerfil() {
    <label>Lugar de las reuniones<input id="pf-lugar" value="${esc(p.lugar)}"></label>
    <label>Correo donde recibes las respuestas de los representantes<input id="pf-correo_respuesta" type="email" value="${esc(p.correo_respuesta)}"></label>
    <label>Código de país para WhatsApp<input id="pf-pais" inputmode="numeric" value="${esc(p.pais)}"></label>
-   <h2 style="margin-top:8px">Calificaciones</h2>
+   <label>Tu teléfono (WhatsApp)${esAdmin() ? ' · los docentes lo usarán para contactarte' : ''}<input id="pf-telefono" inputmode="tel" value="${esc(p.telefono || '')}" placeholder="0991234567"></label>
+   ${modulo('calificaciones') ? `<h2 style="margin-top:8px">Calificaciones</h2>
    <div class="row"><label>Nota mínima (bajo esta nota hay riesgo)<input id="pf-umbral" type="number" min="1" max="10" step="0.01" value="${esc(p.umbral ?? 7)}"></label>
    <label>Peso de la evaluación formativa (%)<input id="pf-peso_formativa" type="number" min="0" max="100" step="1" value="${esc(p.peso_formativa ?? 70)}"></label></div>
    <label class="check"><input type="checkbox" id="pf-alerta_auto" ${p.alerta_auto !== false ? 'checked' : ''}> Enviar automáticamente el aviso de bajo rendimiento por correo al representante</label>
    <label>Notas mínimas registradas en el trimestre antes del aviso automático<input id="pf-alerta_min_notas" type="number" min="1" max="20" step="1" value="${esc(p.alerta_min_notas ?? 2)}"></label>
-   <p class="sample">La sumativa vale el resto (${esc(100 - Number(p.peso_formativa ?? 70))} %). El aviso automático se envía una sola vez por asignatura y trimestre; luego puedes reenviarlo desde Calificaciones.</p>
+   <p class="sample">La sumativa vale el resto (${esc(100 - Number(p.peso_formativa ?? 70))} %). El aviso automático se envía una sola vez por asignatura y trimestre; luego puedes reenviarlo desde Calificaciones.</p>` : ''}
    <button class="pri" style="justify-self:start">Guardar perfil</button>
   </form>
   <div></div>
@@ -450,16 +455,18 @@ async function vAdmin() {
    <label>Contraseña temporal<input id="a-clave" value="${genClave()}" required minlength="8"></label>
    <label>Licencia hasta<input id="a-hasta" type="date" value="${iso(en1)}"></label>
    <label>Plan<input id="a-plan" value="basico"></label>
+   <label class="check"><input type="checkbox" id="a-mod-cal"> Incluir módulo de Calificaciones</label>
    <button class="pri">Crear cuenta</button>
    <p class="sample">Entrégale al docente su correo y la contraseña temporal; podrá cambiarla en «Mi perfil».</p>
   </form>
   <div class="panel"><h2>Docentes (${U.admin.length})</h2>
    <p style="margin:0">${U.admin.filter(vig).length} con licencia vigente · ${U.admin.reduce((s, d) => s + d.comunicados30, 0)} comunicados en los últimos 30 días.</p>
-   <div class="scroll"><table class="stack"><thead><tr><th>Docente</th><th>Estado</th><th>Licencia hasta</th><th>Activo</th><th>Estudiantes</th><th>Comunicados 30 días</th><th></th></tr></thead><tbody>
+   <div class="scroll"><table class="stack"><thead><tr><th>Docente</th><th>Estado</th><th>Licencia hasta</th><th>Activo</th><th>Calificaciones</th><th>Estudiantes</th><th>Comunicados 30 días</th><th></th></tr></thead><tbody>
    ${U.admin.map(d => `<tr data-doc="${d.id}"><td><b>${esc(d.nombre || '(sin nombre)')}</b><br><small>${esc(d.email)}${d.rol === 'admin' ? ' · admin' : ''}</small></td>
     <td><span class="estado ${vig(d) ? 'si' : 'no'}">${vig(d) ? 'Vigente' : 'Inactiva'}</span></td>
     <td><input type="date" data-adm="licencia_hasta" value="${esc(d.licencia_hasta || '')}" aria-label="Licencia hasta"></td>
     <td><input type="checkbox" data-adm="activo" ${d.activo ? 'checked' : ''} aria-label="Activo"></td>
+    <td>${d.rol === 'admin' ? '<small>incluido</small>' : `<input type="checkbox" data-adm="mod_calificaciones" ${(d.modulos || []).includes('calificaciones') ? 'checked' : ''} aria-label="Módulo de Calificaciones">`}</td>
     <td class="n">${d.estudiantes}</td><td class="n">${d.comunicados30}</td>
     <td><button class="sm" data-clave="${d.id}">Nueva contraseña</button></td></tr>`).join('')}
    </tbody></table></div>
@@ -564,7 +571,7 @@ async function alertaWa(e, asigId, t) {
 // Aviso automático: cuando el promedio del trimestre baja de la nota mínima (una vez por asignatura y trimestre)
 const enCurso = new Set();
 function programarAlerta(estId, a, t) {
-  if (!D.perfil.alerta_auto || !licenciaOk()) return;
+  if (!D.perfil.alerta_auto || !licenciaOk() || !modulo('calificaciones')) return;
   const k = estId + a + t;
   clearTimeout(programarAlerta[k]);
   programarAlerta[k] = setTimeout(async () => {
@@ -578,7 +585,29 @@ function programarAlerta(estId, a, t) {
   }, 2500);
 }
 
+const MOD_INFO = {
+  calificaciones: { titulo: 'Módulo de Calificaciones', items: ['Registro de notas por trimestre, con evaluación formativa y sumativa', 'Plantilla de notas en Excel para descargar y subir', 'Estudiantes en riesgo y aviso automático de bajo rendimiento al representante', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas'] },
+};
+function vBloqueado(m) {
+  const info = MOD_INFO[m], p = D.perfil, c = CONTACTO;
+  const texto = `Hola${c?.nombre ? ' ' + c.nombre : ''}, soy ${p.nombre || p.email} (${p.email}). Quiero activar el ${info.titulo} en ZauLink.`;
+  const tel = c?.telefono ? telefono(c.telefono) : '';
+  app.innerHTML = `<div class="bloqueo">
+   <div class="candado-grande">${CANDADO}</div>
+   <h2>${esc(info.titulo)}</h2>
+   <p>Este módulo no está incluido en tu plan actual. Al activarlo podrás usar:</p>
+   <ul>${info.items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+   <p>Para activarlo, comunícate con ${esc(c?.nombre || 'tu proveedor de ZauLink')}:</p>
+   <div class="acciones">
+    ${tel ? `<a class="btn wa" href="https://wa.me/${tel}?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">Pedir por WhatsApp</a>` : ''}
+    ${c?.correo ? `<a class="btn" href="mailto:${esc(c.correo)}?subject=${encodeURIComponent('Activar ' + info.titulo)}&body=${encodeURIComponent(texto)}">Pedir por correo</a>` : ''}
+   </div>
+   ${c?.correo ? `<p class="sample">Correo: ${esc(c.correo)}${tel ? ' · WhatsApp: +' + esc(tel) : ''}</p>` : ''}
+  </div>`;
+}
+
 function vNotas() {
+  if (!modulo('calificaciones')) return vBloqueado('calificaciones');
   if (!D.cursos.length || !D.asignaturas.length) {
     app.innerHTML = avisoLicencia() + `<div class="panel"><h2>Calificaciones</h2><p>Para registrar notas necesitas al menos un curso con estudiantes y una asignatura. Créalos en <b>Cursos y estudiantes</b>.</p><button class="pri" data-tab="cursos" style="justify-self:start">Ir a Cursos y estudiantes</button></div>`;
     return;
@@ -894,6 +923,7 @@ function textoInforme(e) {
 }
 
 function vInforme() {
+  if (!modulo('calificaciones')) return vBloqueado('calificaciones');
   const e = estudiante(U.infEst);
   if (!e || !D.notas[e.curso_id]) { U.tab = U.infVolver || 'notas'; return render(); }
   const tel = telefono(e.telefono);
@@ -904,6 +934,7 @@ function vInforme() {
 
 // Editor del formato (en la pestaña Plantillas)
 function vFormatoInforme() {
+  if (!modulo('calificaciones')) { vBloqueado('calificaciones'); app.insertAdjacentHTML('afterbegin', plSelector()); return; }
   if (!U.fmt) U.fmt = JSON.parse(JSON.stringify(formato()));
   const F = U.fmt;
   const logoCtl = (k, l) => `<div class="logo-ctl"><b class="lbl">${l}</b>${F[k] ? `<img src="${esc(F[k])}" alt=""><button type="button" class="sm" data-quitarlogo="${k}">Quitar</button>` : ''}<input type="file" accept="image/*" data-logo="${k}"></div>`;
@@ -933,7 +964,7 @@ function vFormatoInforme() {
   </div>`;
 }
 function refrescarVista() { const v = $('fmt-vista'); if (v && U.fmt) v.innerHTML = htmlInforme(datosEjemplo(), U.fmt); }
-const plSelector = () => `<div class="cursos noprint" style="margin-bottom:14px"><button data-pltab="comunicados" aria-pressed="${U.plTab !== 'informe'}">Comunicados</button><button data-pltab="informe" aria-pressed="${U.plTab === 'informe'}">Formato del informe</button></div>`;
+const plSelector = () => `<div class="cursos noprint" style="margin-bottom:14px"><button data-pltab="comunicados" aria-pressed="${U.plTab !== 'informe'}">Comunicados</button><button data-pltab="informe" aria-pressed="${U.plTab === 'informe'}">Formato del informe${modulo('calificaciones') ? '' : ' ' + CANDADO}</button></div>`;
 
 // Reduce el logo para que pese poco (se guarda junto al formato)
 function leerLogo(file) {
@@ -1144,9 +1175,9 @@ document.addEventListener('submit', async ev => {
     }
     if (f.id === 'f-perfil') {
       const cambios = {}; ['nombre', 'firma', 'institucion', 'lugar', 'correo_respuesta', 'pais'].forEach(k => cambios[k] = $('pf-' + k).value.trim());
+      if ($('pf-telefono') && 'telefono' in D.perfil) cambios.telefono = $('pf-telefono').value.trim();
       const num = (k, min, max, def) => { const v = Number(String($('pf-' + k).value).replace(',', '.')); return isFinite(v) && v >= min && v <= max ? v : def; };
-      cambios.umbral = num('umbral', 1, 10, 7); cambios.peso_formativa = num('peso_formativa', 0, 100, 70); cambios.alerta_min_notas = Math.round(num('alerta_min_notas', 1, 20, 2));
-      cambios.alerta_auto = $('pf-alerta_auto').checked;
+      if ($('pf-umbral')) { cambios.umbral = num('umbral', 1, 10, 7); cambios.peso_formativa = num('peso_formativa', 0, 100, 70); cambios.alerta_min_notas = Math.round(num('alerta_min_notas', 1, 20, 2)); cambios.alerta_auto = $('pf-alerta_auto').checked; }
       await q(sb.from('perfiles').update(cambios).eq('id', D.perfil.id)); Object.assign(D.perfil, cambios); toast('Perfil guardado'); render();
     }
     if (f.id === 'f-clave') {
@@ -1154,7 +1185,7 @@ document.addEventListener('submit', async ev => {
       const { error } = await sb.auth.updateUser({ password: c }); toast(error ? errorTxt(error) : 'Contraseña cambiada'); $('pf-clave').value = '';
     }
     if (f.id === 'f-docente') {
-      await api('/api/admin', { accion: 'crear', nombre: $('a-nombre').value.trim(), email: $('a-email').value.trim(), password: $('a-clave').value, licencia_hasta: $('a-hasta').value, plan: $('a-plan').value.trim() });
+      await api('/api/admin', { accion: 'crear', modulos: $('a-mod-cal').checked ? ['calificaciones'] : [], nombre: $('a-nombre').value.trim(), email: $('a-email').value.trim(), password: $('a-clave').value, licencia_hasta: $('a-hasta').value, plan: $('a-plan').value.trim() });
       U.claveNueva = { email: $('a-email').value.trim(), clave: $('a-clave').value }; U.admin = null; toast('Docente creado'); await vAdmin();
     }
   } catch (e) { if (e?.message && !e.code) toast(errorTxt(e)); }
@@ -1208,8 +1239,10 @@ document.addEventListener('change', async ev => {
     return;
   }
   if (el.dataset.adm) {
-    const did = el.closest('tr').dataset.doc, campo = el.dataset.adm, val = el.type === 'checkbox' ? el.checked : (el.value || null);
-    try { await api('/api/admin', { accion: 'actualizar', id: did, [campo]: val }); Object.assign(U.admin.find(x => x.id === did), { [campo]: val }); toast('Guardado'); vAdmin(); } catch (e) { toast(e.message); }
+    const did = el.closest('tr').dataset.doc, doc = U.admin.find(x => x.id === did);
+    let campo = el.dataset.adm, val = el.type === 'checkbox' ? el.checked : (el.value || null);
+    if (campo.startsWith('mod_')) { const m = campo.slice(4); val = [...new Set([...(doc.modulos || []).filter(x => x !== m), ...(el.checked ? [m] : [])])]; campo = 'modulos'; }
+    try { await api('/api/admin', { accion: 'actualizar', id: did, [campo]: val }); Object.assign(doc, { [campo]: val }); toast(campo === 'modulos' ? (el.checked ? 'Módulo activado' : 'Módulo desactivado') : 'Guardado'); vAdmin(); } catch (e) { toast(e.message); }
   }
 });
 
