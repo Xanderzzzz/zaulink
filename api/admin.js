@@ -67,6 +67,9 @@ export default async function handler(req, res) {
     responder(res, 400, { error: 'Acción desconocida' });
   } catch (err) {
     console.error(err);
-    responder(res, err.status || 500, { error: err.message || 'Error del servidor' });
+    const m = String(err.message || '');
+    const col = m.match(/'(\w+)' column/);
+    if (/schema cache/i.test(m) && col) return responder(res, 500, { error: `Falta actualizar la base de datos (columna «${col[1]}»). Ejecuta en Supabase el archivo SQL más reciente (04_modulos.sql) y, si persiste: notify pgrst, 'reload schema';` });
+    responder(res, err.status || 500, { error: m || 'Error del servidor' });
   }
 }

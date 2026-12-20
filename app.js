@@ -87,6 +87,7 @@ function telefono(raw) {
 
 function errorTxt(e) {
   const m = e?.message || String(e);
+  if (/schema cache/i.test(m)) { const col = m.match(/'(\w+)' column/)?.[1] || ''; return `Falta actualizar la base de datos${col ? ' (columna «' + col + '»)' : ''}. Ejecuta en Supabase el archivo SQL más reciente de la carpeta supabase.`; }
   if (/formato_informe/i.test(m)) return 'Falta activar el formato del informe: ejecuta supabase/03_formato_informe.sql en Supabase (SQL Editor).';
   if (/permission denied/i.test(m)) return 'Faltan permisos en la base de datos. Ejecuta el archivo supabase/permisos.sql en Supabase (SQL Editor).';
   if (e?.code === '42501' || /row-level security/i.test(m)) return 'Tu licencia no está activa. Comunícate con el administrador.';
