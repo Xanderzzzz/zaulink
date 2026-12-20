@@ -63,7 +63,7 @@ function leerNomina(filas) {
 // ---------- estado ----------
 let CONTACTO = null, LIMITES = null;
 let sb = null, sesion = null;
-const D = { perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [], actividades: [], alertas: [], notas: {} };
+const D = { word: null, perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [], actividades: [], alertas: [], notas: {} };
 const U = { plTab: 'comunicados', fmt: null, fmtCambios: false, fmtFoco: 'intro', nCurso: null, nAsig: null, nTri: 1, infEst: null, infVolver: null, infObs: {}, tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
 
 const curso = id => D.cursos.find(c => c.id === id);
@@ -128,7 +128,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 28;
+const VERSION = 29;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -173,7 +173,7 @@ async function cargarTodo() {
   app.innerHTML = '<div class="cargando">Cargando tus datos…</div>';
   try {
     const uid = sesion.user.id;
-    const [perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas] = await Promise.all([
+    const [perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word] = await Promise.all([
       q(sb.from('perfiles').select('*').eq('id', uid).single()),
       q(sb.from('cursos').select('*').order('orden').order('nombre')),
       q(sb.from('asignaturas').select('*').order('orden').order('nombre')),
@@ -182,8 +182,9 @@ async function cargarTodo() {
       todo(() => sb.from('comunicados').select('id,estudiante_id,curso_id,tipo_id,tipo_nombre,canal,destino,creado').order('creado', { ascending: false })),
       todo(() => sb.from('actividades').select('*').order('creado')).catch(() => []),
       todo(() => sb.from('alertas').select('*').order('creado', { ascending: false })).catch(() => []),
+      sb.from('plantillas_word').select('id,nombre,activa,creado').limit(1).then(r => r.data?.[0] || null, () => null),
     ]);
-    Object.assign(D, { perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, notas: {} });
+    Object.assign(D, { perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word, notas: {} });
     U.cursoId = curso(U.cursoId) ? U.cursoId : cursos[0]?.id || null;
     U.curEd = curso(U.curEd) ? U.curEd : cursos[0]?.id || null;
     U.resCurso = curso(U.resCurso) ? U.resCurso : cursos[0]?.id || null;
@@ -743,7 +744,7 @@ function programarAlerta(estId, a, t) {
   }, 2500);
 }
 
-const PRO_ITEMS = ['Calificaciones por trimestre, con evaluación formativa y sumativa', 'Plantilla de notas en Excel para descargar y subir', 'Estudiantes en riesgo y aviso de bajo rendimiento al representante (correo y WhatsApp)', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas', 'Crear tus propios tipos de comunicado', 'PDF de novedades de todos los estudiantes de una vez, uno por página', 'Más correos por día'];
+const PRO_ITEMS = ['Calificaciones por trimestre, con evaluación formativa y sumativa', 'Plantilla de notas en Excel para descargar y subir', 'Estudiantes en riesgo y aviso de bajo rendimiento al representante (correo y WhatsApp)', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas', 'Crear tus propios tipos de comunicado', 'PDF de novedades de todos los estudiantes de una vez, uno por página', 'Más correos por día', 'Informes en el Word oficial de tu institución'];
 const MOD_INFO = {
   calificaciones: { titulo: 'Calificaciones es parte del Plan Pro' },
   tipos: { titulo: 'Crear nuevos tipos de comunicado es parte del Plan Pro' },
@@ -801,6 +802,7 @@ function vNotas() {
    <div class="grid1">
     <b class="lbl">Notas desde Excel</b>
     <button type="button" id="n-plantilla">Descargar plantilla de este trimestre</button>
+    ${usaWord() ? '<button type="button" id="n-wordzip">Informes en Word de todo el curso (ZIP)</button>' : ''}
     <label class="subir">Subir plantilla con notas<input type="file" id="n-archivo" accept=".xlsx,.xls,.ods,.csv"></label>
     <p class="sample">La plantilla trae los estudiantes de ${esc(curso(c)?.nombre || '')} y las actividades de ${esc(asignatura(a)?.nombre || '')} (${t}.º trimestre). Llénala y súbela.</p>
    </div>
@@ -1089,7 +1091,7 @@ function vInforme() {
   const e = estudiante(U.infEst);
   if (!e || !D.notas[e.curso_id]) { U.tab = U.infVolver || 'notas'; return render(); }
   const tel = telefono(e.telefono);
-  app.innerHTML = `<div class="noprint row" style="margin-bottom:14px"><button data-volver="1">← Volver</button><button class="pri" id="inf-imprimir">Imprimir o guardar PDF</button><button id="inf-correo" ${correoOk(e.correo) && licenciaOk() ? '' : 'disabled'}>Enviar al representante por correo</button><a class="btn wa" id="inf-wa" href="#" target="_blank" rel="noopener" aria-disabled="${!(tel && licenciaOk())}">WhatsApp</a><button data-plinforme="1" class="sm" style="margin-inline-start:auto">Cambiar formato</button></div>
+  app.innerHTML = `<div class="noprint row" style="margin-bottom:14px"><button data-volver="1">← Volver</button><button class="pri" id="inf-imprimir">Imprimir o guardar PDF</button><button id="inf-correo" ${correoOk(e.correo) && licenciaOk() ? '' : 'disabled'}>Enviar al representante por correo</button><a class="btn wa" id="inf-wa" href="#" target="_blank" rel="noopener" aria-disabled="${!(tel && licenciaOk())}">WhatsApp</a>${usaWord() ? '<button id="inf-word">Descargar Word (formato institucional)</button>' : ''}<button data-plinforme="1" class="sm" style="margin-inline-start:auto">Cambiar formato</button></div>
   ${htmlInforme(datosInforme(e), formato(), { obsEditable: true, obs: U.infObs?.[e.id] || '' })}`;
   actualizarWaInforme();
 }
@@ -1104,28 +1106,35 @@ function vFormatoInforme() {
   <form class="panel side" id="f-formato">
    <h2>Formato del informe</h2>
    <a class="solo-movil" href="#fmt-vista">Ver vista previa ↓</a>
-   <label>Título<input data-fmt="titulo" value="${esc(F.titulo)}"></label>
+   ${seccionWord()}
+   ${usaWord() ? '<p class="sample">Tu Word define el diseño. Aquí solo ajustas el año lectivo y la escala cualitativa que se ponen en tu Word.</p>' : ''}
    <label>Año lectivo<input data-fmt="periodo" value="${esc(F.periodo)}" placeholder="Ej.: 2026-2027"></label>
+   ${usaWord() ? '' : `
+   <label>Título<input data-fmt="titulo" value="${esc(F.titulo)}"></label>
    <label>Líneas del encabezado (debajo de la institución)<textarea data-fmt="lineas" rows="3" placeholder="Ej.: Coordinación Zonal 9 · Distrito 17D06&#10;Bachillerato Técnico">${esc(F.lineas)}</textarea></label>
    <div class="row">${logoCtl('logo', 'Logo izquierdo')}${logoCtl('logo2', 'Logo derecho')}</div>
    <label>Texto al inicio (opcional)<textarea data-fmt="intro" rows="3" placeholder="Ej.: Se pone en conocimiento del representante de {estudiante} el siguiente reporte…">${esc(F.intro)}</textarea></label>
    <label>Texto al final (opcional)<textarea data-fmt="cierre" rows="3">${esc(F.cierre)}</textarea></label>
    <div><b class="lbl">Insertar dato (en el último texto que tocaste)</b><div class="vars">${VARS_INF.map(x => `<button type="button" data-varinf="${x}">{${x}}</button>`).join('')}</div></div>
    <div><b class="lbl">Secciones que se muestran</b><div class="checks">${Object.entries(MOSTRAR).map(([k, l]) => `<label><input type="checkbox" data-mostrar="${k}" ${F.mostrar[k] ? 'checked' : ''}>${l}</label>`).join('')}</div></div>
+   `}
    <div><b class="lbl">Escala cualitativa (de mayor a menor)</b>
     <table class="mini"><thead><tr><th>Desde</th><th>Sigla</th><th>Descripción</th><th></th></tr></thead><tbody>
     ${F.escala.map((x, i) => `<tr><td><input data-esc="${i}" data-k="min" inputmode="decimal" value="${esc(x.min)}"></td><td><input data-esc="${i}" data-k="sigla" value="${esc(x.sigla)}"></td><td><input data-esc="${i}" data-k="texto" value="${esc(x.texto)}"></td><td><button type="button" class="sm" data-quitaresc="${i}" aria-label="Quitar">✕</button></td></tr>`).join('')}
     </tbody></table><button type="button" class="sm" data-agregaresc="1">Agregar nivel</button></div>
+   ${usaWord() ? '' : `
    <div><b class="lbl">Firmas</b>
     ${F.firmas.map((x, i) => `<div class="row firma-fila"><input data-fir="${i}" data-k="nombre" value="${esc(x.nombre)}" placeholder="Nombre (puede ser {docente})"><input data-fir="${i}" data-k="cargo" value="${esc(x.cargo)}" placeholder="Cargo (Docente, Rector…)"><button type="button" class="sm" data-quitarfir="${i}" aria-label="Quitar firma">✕</button></div>`).join('')}
     ${F.firmas.length < 4 ? '<button type="button" class="sm" data-agregarfir="1">Agregar firma</button>' : ''}</div>
+   `}
    <div class="row"><button class="pri">Guardar formato</button><button type="button" id="fmt-base">${U.armado === 'fmt' ? '¿Seguro? Toca otra vez' : 'Volver al formato original'}</button></div>
    ${U.fmtCambios ? '<p class="nota">Tienes cambios sin guardar.</p>' : ''}
   </form>
-  <div class="vista"><p class="sample noprint">Vista previa con datos de ejemplo</p><div id="fmt-vista">${htmlInforme(datosEjemplo(), F)}</div></div>
+  <div class="vista"><p class="sample noprint">${usaWord() ? 'Vista previa de tu Word con datos de ejemplo' : 'Vista previa con datos de ejemplo'}</p><div id="fmt-vista">${usaWord() ? '' : htmlInforme(datosEjemplo(), F)}</div></div>
   </div>`;
+  if (usaWord()) vistaWord();
 }
-function refrescarVista() { const v = $('fmt-vista'); if (v && U.fmt) v.innerHTML = htmlInforme(datosEjemplo(), U.fmt); }
+function refrescarVista() { const v = $('fmt-vista'); if (!v || !U.fmt) return; if (usaWord()) { clearTimeout(U.tWord); U.tWord = setTimeout(vistaWord, 600); return; } v.innerHTML = htmlInforme(datosEjemplo(), U.fmt); }
 const plSelector = () => `<div class="cursos noprint" style="margin-bottom:14px"><button data-pltab="comunicados" aria-pressed="${U.plTab !== 'informe'}">Comunicados</button><button data-pltab="informe" aria-pressed="${U.plTab === 'informe'}">Formato del informe${modulo('calificaciones') ? '' : ' ' + CANDADO}</button></div>`;
 
 // Reduce el logo para que pese poco (se guarda junto al formato)
@@ -1150,11 +1159,123 @@ function actualizarWaInforme() {
   if (a && tel) a.href = `https://wa.me/${tel}?text=${encodeURIComponent(textoInforme(e))}`;
 }
 
+// ---------- INFORME CON EL WORD DE LA INSTITUCIÓN ----------
+const LIBS = {
+  pizzip: 'https://cdn.jsdelivr.net/npm/pizzip@3.3.0/dist/pizzip.min.js',
+  docxtemplater: 'https://cdn.jsdelivr.net/npm/docxtemplater@3.71.1/build/docxtemplater.min.js',
+  jszip: 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
+  docxpreview: 'https://cdn.jsdelivr.net/npm/docx-preview@0.4.1/dist/docx-preview.min.js',
+};
+const cargado = {};
+const cargarScript = url => cargado[url] || (cargado[url] = new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = url; sc.onload = ok; sc.onerror = () => { delete cargado[url]; mal(new Error('No se pudo cargar una librería. Revisa tu internet.')); }; document.head.appendChild(sc); }));
+const cargarWordLibs = async vista => { await cargarScript(LIBS.pizzip); await cargarScript(LIBS.docxtemplater); if (vista) { await cargarScript(LIBS.jszip); await cargarScript(LIBS.docxpreview); } };
+const MIME_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const MARCADORES = [
+  ['{institucion}', 'Nombre de la institución (de Mi perfil)'], ['{periodo}', 'Año lectivo (del formato del informe)'], ['{fecha}', 'Fecha de emisión'],
+  ['{estudiante}', 'Apellidos y nombres del estudiante'], ['{curso}', 'Curso o paralelo'], ['{representante}', 'Representante legal'],
+  ['{docente}', 'Tu nombre'], ['{firma}', 'Tu firma (de Mi perfil)'], ['{observaciones}', 'Observaciones escritas en el informe'],
+  ['{promedio_general}', 'Promedio de todas las asignaturas'], ['{nota_minima}', 'Nota mínima para aprobar'],
+  ['{#notas} … {/notas}', 'Repite la fila por cada asignatura. Dentro: {asignatura} {t1} {t2} {t3} {promedio} {escala} {escala_texto} {estado}'],
+  ['{#comunicados} … {/comunicados}', 'Repite por cada comunicado. Dentro: {fecha} {tipo} {medio}'], ['{total_comunicados}', 'Cantidad de comunicados'],
+];
+
+function datosWord(d, obs, F = formato()) {
+  const p = D.perfil;
+  const ans = d.filas.map(f => f.an).filter(v => v != null);
+  return {
+    institucion: p.institucion || '', periodo: F.periodo || '', fecha: fechaLarga(), docente: p.nombre || '', firma: p.firma || p.nombre || '',
+    estudiante: d.estudiante, curso: d.curso, representante: d.representante || '', observaciones: obs || '',
+    nota_minima: f2(umbral()), promedio_general: ans.length ? f2(r2(prom(ans))) : '',
+    notas: d.filas.map(f => { const c = cualitativa(f.an, F); return { asignatura: f.nombre, t1: f2(f.ts[0]), t2: f2(f.ts[1]), t3: f2(f.ts[2]), promedio: f2(f.an), escala: c?.sigla || '', escala_texto: c?.texto || '', estado: f.an == null ? '' : f.an < umbral() ? 'En riesgo' : 'Alcanza' }; }),
+    comunicados: d.coms.map(h => { const dt = new Date(h.creado); return { fecha: `${dt.getDate()} ${MESES[dt.getMonth()].slice(0, 3)} ${dt.getFullYear()}`, tipo: h.nombre, medio: h.canal === 'whatsapp' ? 'WhatsApp' : 'Correo' }; }),
+    total_comunicados: String(d.coms.length),
+  };
+}
+const b64aBytes = b64 => { const bin = atob(b64), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a; };
+const bytesAb64 = bytes => { let s = ''; const a = new Uint8Array(bytes); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
+
+// Rellena la plantilla y devuelve el .docx en base64 (lanza un error claro si la plantilla tiene marcadores mal escritos)
+function rellenarWord(b64, datos) {
+  try {
+    const doc = new window.docxtemplater(new PizZip(b64aBytes(b64)), { paragraphLoop: true, linebreaks: true, nullGetter: () => '' });
+    doc.render(datos);
+    return doc.getZip().generate({ type: 'base64', mimeType: MIME_DOCX, compression: 'DEFLATE' });
+  } catch (e) {
+    const errs = e?.properties?.errors || [e];
+    const es = x => { const t = String(x.properties?.xtag ?? '').trim(), id = x.properties?.id;
+      return ({ unclosed_tag: `el marcador «{${t}» no está cerrado (falta «}»)`, unopened_tag: `hay un «}» de más cerca de «${t}»`,
+        unclosed_loop: `la repetición «{#${t}}» no tiene su cierre «{/${t}}»`, unopened_loop: `hay un cierre «{/${t}}» sin su inicio «{#${t}}»`,
+        closing_tag_does_not_match_opening_tag: `un cierre no coincide con su inicio «{#${x.properties?.openingtag || t}}»`,
+        duplicate_open_tag: `hay llaves dobles «{{» cerca de «${t}»`, duplicate_close_tag: `hay llaves dobles «}}» cerca de «${t}»` })[id] || x.properties?.explanation || x.message || 'error desconocido'; };
+    throw new Error('Tu Word tiene marcadores con problemas: ' + errs.slice(0, 3).map(es).join(' · ') + '. Corrígelo en Word y súbelo de nuevo.');
+  }
+}
+async function plantillaWordB64() {
+  if (!D.word) return null;
+  if (!D.word.archivo) { const r = await q(sb.from('plantillas_word').select('archivo').eq('id', D.word.id).single()); D.word.archivo = r.archivo; }
+  return D.word.archivo;
+}
+const usaWord = () => modulo('word') && D.word && D.word.activa;
+
+async function descargarB64(nombre, b64, mime) {
+  if (window.ZauLinkApp?.guardarArchivo) { window.ZauLinkApp.guardarArchivo(nombre, b64, mime); return; }
+  if (EN_APP) { toast('Actualiza la app de ZauLink para descargar archivos, o descárgalo desde la computadora.'); return; }
+  const url = URL.createObjectURL(new Blob([b64aBytes(b64)], { type: mime })), a = document.createElement('a');
+  a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast('Descargado: ' + nombre);
+}
+async function wordDeEstudiante(e) {
+  await cargarWordLibs(); await cargarNotas(e.curso_id);
+  const b64 = await plantillaWordB64();
+  await descargarB64(limpiaNombreArchivo('Informe ' + e.nombre) + '.docx', rellenarWord(b64, datosWord(datosInforme(e), U.infObs?.[e.id] || $('inf-obs')?.value || '')), MIME_DOCX);
+}
+async function wordDelCurso(cursoId) {
+  await cargarWordLibs(); await cargarNotas(cursoId);
+  const b64 = await plantillaWordB64(), zip = new PizZip(), ests = estDe(cursoId);
+  ests.forEach((e, i) => zip.file(String(i + 1).padStart(2, '0') + ' ' + limpiaNombreArchivo(e.nombre) + '.docx', rellenarWord(b64, datosWord(datosInforme(e), U.infObs?.[e.id] || '')), { base64: true }));
+  await descargarB64(limpiaNombreArchivo('Informes ' + (curso(cursoId)?.nombre || '')) + '.zip', zip.generate({ type: 'base64', compression: 'DEFLATE' }), 'application/zip');
+}
+async function vistaWord() {
+  const box = $('fmt-vista'); if (!box || !usaWord()) return;
+  box.innerHTML = '<p class="sample">Preparando la vista previa de tu Word…</p>';
+  try {
+    await cargarWordLibs(true);
+    const salida = rellenarWord(await plantillaWordB64(), datosWord(datosEjemplo(), 'Aquí van las observaciones del docente.', U.fmt ? mezclarFormato(U.fmt) : formato()));
+    box.innerHTML = '<div id="word-vista" class="word-vista"></div>';
+    await window.docx.renderAsync(new Blob([b64aBytes(salida)], { type: MIME_DOCX }), $('word-vista'), null, { inWrapper: true, breakPages: true, ignoreLastRenderedPageBreak: true });
+  } catch (e) { box.innerHTML = `<p class="nota">${esc(e.message)}</p>`; }
+}
+async function subirWord(file) {
+  if (!/\.docx$/i.test(file.name)) throw new Error('Sube un archivo de Word moderno (.docx). Si tienes .doc, ábrelo en Word y usa «Guardar como» .docx.');
+  if (file.size > 3 * 1024 * 1024) throw new Error('El archivo pesa más de 3 MB. Reduce el tamaño de los logos o imágenes.');
+  await cargarWordLibs();
+  const b64 = bytesAb64(await file.arrayBuffer());
+  rellenarWord(b64, datosWord(datosEjemplo(), 'Prueba'));   // valida antes de guardar
+  const fila = { nombre: file.name, archivo: b64, activa: true };
+  const r = D.word ? await q(sb.from('plantillas_word').update(fila).eq('id', D.word.id).select('id,nombre,activa,creado').single())
+                   : await q(sb.from('plantillas_word').insert(fila).select('id,nombre,activa,creado').single());
+  D.word = { ...r, archivo: b64 };
+}
+function seccionWord() {
+  const W = D.word;
+  return `<div class="word-box">
+   <b class="lbl">Usar el Word de mi institución</b>
+   ${W ? `<p style="margin:0">✓ Archivo: <b>${esc(W.nombre)}</b></p>
+     <label class="check"><input type="checkbox" id="w-activa" ${W.activa ? 'checked' : ''}> Usar este Word en los informes</label>
+     <div class="row"><label class="subir" style="flex:1 1 200px">Cambiar archivo<input type="file" id="w-archivo" accept=".docx"></label><button type="button" class="sm" id="w-quitar">${U.armado === 'word' ? '¿Seguro? Toca otra vez' : 'Quitar'}</button></div>`
+   : `<p class="sample" style="margin:0">Abre el Word oficial de tu institución, escribe los marcadores donde va cada dato y súbelo. ZauLink generará los informes en ese mismo formato.</p>
+     <label class="subir">Subir mi Word (.docx)<input type="file" id="w-archivo" accept=".docx"></label>`}
+   <div class="row"><a class="btn sm" href="/plantilla-informe-zaulink.docx" download>Descargar Word de ejemplo</a></div>
+   <details><summary>Ver la lista de marcadores</summary><table class="mini marcadores"><tbody>${MARCADORES.map(([m, t]) => `<tr><td><code>${esc(m)}</code></td><td>${esc(t)}</td></tr>`).join('')}</tbody></table>
+   <p class="sample">Para la tabla de notas: en la primera celda de la fila escribe {#notas}{asignatura} y en la última celda {estado}{/notas}. ZauLink repite esa fila por cada asignatura.</p></details>
+  </div>`;
+}
+
 // ---------- eventos ----------
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('button,a'); if (!b) return;
   const d = b.dataset;
-  const armados = ['c-borrar', 't-borrar', 't-reset', 'fmt-base'];
+  const armados = ['c-borrar', 't-borrar', 't-reset', 'fmt-base', 'w-quitar'];
   if (U.armado && !armados.includes(b.id) && !d.dele && !d.delact && !d.delasig) U.armado = '';
   if (b.id === 'salir') { await sb?.auth.signOut(); Object.assign(U, { estId: null, ex: {}, enviados: {}, ultimo: null, admin: null, tab: 'panel' }); colaWa.length = 0; pintarColaWa(); vLogin(); return; }
   if (b.id === 'reintentar') { cargarTodo(); return; }
@@ -1190,6 +1311,15 @@ document.addEventListener('click', async ev => {
   if (d.alerta) { const [eid, aid, t] = d.alerta.split('|'); b.disabled = true; try { await enviarAlerta(estudiante(eid), aid, Number(t), false); } catch (err) { toast(errorTxt(err)); } pintarRiesgo(); return; }
   if (d.alertawa) { if (b.getAttribute('aria-disabled') === 'true') { ev.preventDefault(); return; } const [eid, aid, t] = d.alertawa.split('|'); alertaWa(estudiante(eid), aid, Number(t)); return; }
   if (d.informe) { abrirInforme(d.informe); return; }
+  if (b.id === 'inf-word' || b.id === 'n-wordzip') {
+    b.disabled = true; const txt = b.textContent; b.textContent = 'Generando…';
+    try { if (b.id === 'inf-word') await wordDeEstudiante(estudiante(U.infEst)); else await wordDelCurso(U.nCurso); } catch (e) { toast(e.message || 'No se pudo generar el Word'); }
+    b.disabled = false; b.textContent = txt; return;
+  }
+  if (b.id === 'w-quitar') {
+    if (U.armado !== 'word') { U.armado = 'word'; vFormatoInforme(); return; }
+    await q(sb.from('plantillas_word').delete().eq('id', D.word.id)); D.word = null; U.armado = ''; toast('Se quitó tu Word; se usará el formato de ZauLink'); vFormatoInforme(); return;
+  }
   if (b.id === 'rep-todos' && !modulo('reportes')) { U.volverPl = 'resumen'; vBloqueado('reportes'); scrollTo(0, 0); return; }
   if (d.repest || b.id === 'rep-todos') {
     U.repDesde = $('rep-desde')?.value || ''; U.repHasta = $('rep-hasta')?.value || '';
@@ -1382,6 +1512,12 @@ document.addEventListener('change', async ev => {
   if (el.dataset.k && el.dataset.t) { exDe(el.dataset.t)[el.dataset.k] = el.value; vPanel(); return; }
   if (id === 'res-curso') { U.resCurso = el.value; vResumen(); return; }
   if (id === 'n-asig') { U.nAsig = el.value; vNotas(); return; }
+  if (id === 'w-archivo' && el.files?.[0]) {
+    toast('Revisando tu Word…');
+    try { await subirWord(el.files[0]); toast('✓ Word guardado. Revisa la vista previa.'); } catch (e) { toast(e.message || 'No se pudo usar ese Word'); }
+    vFormatoInforme(); return;
+  }
+  if (id === 'w-activa') { await q(sb.from('plantillas_word').update({ activa: el.checked }).eq('id', D.word.id)); D.word.activa = el.checked; vFormatoInforme(); return; }
   if (id === 'n-hoja') { U.nArchivo.hoja = el.value; vNotas(); return; }
   if (id === 'n-archivo' && el.files?.[0]) {
     const f = el.files[0];

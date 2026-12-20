@@ -230,3 +230,12 @@ body:has(#cola-wa) #toast{bottom:110px}
 
 .acc-pro{background:var(--card);border-style:dashed}
 .acc-pro h3 .candado-ico{width:16px;height:16px}
+
+/* Word institucional */
+.word-box{background:light-dark(#ffffffb0,#0b0b0b80);border-radius:10px;padding:12px;display:grid;gap:8px}
+.word-box details summary{cursor:pointer;font-weight:600;font-size:14px}
+table.marcadores td{vertical-align:top;font-size:13px;padding:4px}
+table.marcadores code{font-size:12px;white-space:nowrap}
+.word-vista{overflow:auto;max-width:100%}
+.word-vista .docx-wrapper{background:var(--card);padding:16px}
+.word-vista .docx-wrapper>section.docx{box-shadow:0 2px 10px #0002;margin-bottom:16px}
