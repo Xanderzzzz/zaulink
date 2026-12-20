@@ -159,7 +159,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 34;
+const VERSION = 35;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -837,31 +837,56 @@ function cppNota(e, asigId) {
 }
 
 // Llena motivos, informe, acciones y anexos con lo que ZauLink ya sabe del estudiante
+// Motivos que piden fechas (y horas, en el abandono de clase)
+const CPP_FECHAS = { m_inasistencia: 'Fechas de inasistencia', m_abandono: 'Fecha y hora del abandono', m_refuerzo: 'Fechas de refuerzo no cumplidas' };
+// Texto general de cada motivo (el docente lo puede cambiar)
+function cppTextoBase(m) {
+  const s = U.cpp, e = estudiante(s.est); if (!e) return '';
+  const a = asignatura(s.asig)?.nombre || 'la asignatura', umbral = Number(D.perfil.umbral ?? 7);
+  const coms = D.coms.filter(h => h.estudiante_id === e.id && CPP_CLAVE[claveDe(h)] === m);
+  const fechas = [...new Set(coms.map(h => dmy(h.creado)))].join(', ');
+  const aviso = coms.length ? ` Esta situación fue comunicada al representante en ${coms.length} ocasión(es) (${fechas}).` : '';
+  if (m === 'm_tareas') return `No cumple de forma reiterada con las tareas y actividades enviadas en ${a}, lo que afecta su proceso de aprendizaje.` + aviso;
+  if (m === 'm_rendimiento') { const n = cppNota(e, s.asig);
+    return (n ? `Presenta bajo rendimiento académico en ${a}: su promedio del ${n.t}.º trimestre es ${n.p.toFixed(2)}/10, inferior al mínimo requerido (${umbral.toFixed(2)}).` : `Presenta bajo rendimiento académico en ${a}, con calificaciones inferiores al mínimo requerido (${umbral.toFixed(2)}).`) + ' Requiere seguimiento y refuerzo académico.'; }
+  if (m === 'm_disciplina') { const cuenta = {}; coms.forEach(h => { const n = (tipo(h.tipo_id)?.nombre || h.tipo_nombre || '').toLowerCase(); cuenta[n] = (cuenta[n] || 0) + 1; });
+    const det = Object.entries(cuenta).map(([n, c]) => `${n} (${c})`).join(', ');
+    return `Presenta conductas que alteran el normal desarrollo de la clase y no acata las indicaciones del docente${det ? ': ' + det : ''}.` + (coms.length ? ' Se informó al representante.' : ''); }
+  if (m === 'm_inasistencia') return `Registra inasistencias injustificadas a las clases de ${a}.`;
+  if (m === 'm_abandono') return `Abandonó el aula durante la clase de ${a} sin autorización del docente.`;
+  if (m === 'm_refuerzo') return `No asiste o no cumple con las actividades de refuerzo académico planificadas en ${a}.`;
+  return '';
+}
+const cppFechasTxt = m => { const l = U.cpp.fechas?.[m] || []; if (!l.length) return '';
+  const x = l.map(f => dmy(f.f + 'T12:00') + (f.h ? ` (${f.h})` : '')).join('; ');
+  return ` ${m === 'm_abandono' ? 'Fecha y hora' : m === 'm_refuerzo' ? 'Fechas de refuerzo no cumplidas' : 'Fechas'}: ${x}.`; };
+function cppInforme() {
+  const s = U.cpp, e = estudiante(s.est); if (!e) return '';
+  const a = asignatura(s.asig)?.nombre || 'la asignatura';
+  const l = CPP_MOTIVOS.filter(([m]) => s.motivos[m]).map(([m]) => '• ' + ((s.textos?.[m] ?? '').trim() || cppTextoBase(m)) + cppFechasTxt(m));
+  const intro = `El/la estudiante ${e.nombre}, de ${[s.cursoTxt, s.paralelo].filter(Boolean).join(' ')}, presenta las siguientes dificultades en ${a}:`;
+  return [l.length ? intro : `El/la estudiante ${e.nombre} presenta dificultades en ${a}.`, ...l, (s.extra || '').trim()].filter(Boolean).join('\n');
+}
+function cppMarcar(m, si) {
+  const s = U.cpp; s.motivos[m] = si; s.textos = s.textos || {};
+  if (si && !s.textos[m]) s.textos[m] = cppTextoBase(m);
+}
+
+// Llena motivos, textos, fechas, acciones y anexos con lo que ZauLink ya sabe del estudiante
 async function cppAutollenar() {
   const s = U.cpp, e = estudiante(s.est); if (!e) return;
   if (modulo('calificaciones')) { try { await cargarNotas(e.curso_id); } catch {} }
   const a = asignatura(s.asig)?.nombre || 'la asignatura', umbral = Number(D.perfil.umbral ?? 7);
   const coms = D.coms.filter(h => h.estudiante_id === e.id).slice().sort((x, y) => new Date(x.creado) - new Date(y.creado));
-  const nota = cppNota(e, s.asig), bajo = nota && nota.p < umbral;
-  s.motivos = {};
+  const nota = cppNota(e, s.asig);
+  s.motivos = {}; s.textos = {}; s.fechas = {}; s.extra = '';
   coms.forEach(h => { const m = CPP_CLAVE[claveDe(h)]; if (m) s.motivos[m] = true; });
-  if (bajo) s.motivos.m_rendimiento = true;
-  const porMotivo = m => coms.filter(h => CPP_CLAVE[claveDe(h)] === m);
+  if (nota && nota.p < umbral) s.motivos.m_rendimiento = true;
+  // Las faltas comunicadas se proponen como fechas de inasistencia
+  const faltas = [...new Set(coms.filter(h => CPP_CLAVE[claveDe(h)] === 'm_inasistencia').map(h => iso(new Date(h.creado))))];
+  if (faltas.length) s.fechas.m_inasistencia = faltas.map(f => ({ f }));
+  CPP_MOTIVOS.forEach(([m]) => { if (s.motivos[m]) s.textos[m] = cppTextoBase(m); });
   const fechas = l => [...new Set(l.map(h => dmy(h.creado)))].join(', ');
-  const nombre = e.nombre;
-  const frases = [];
-  const T = {
-    m_tareas: () => { const l = porMotivo('m_tareas'); return `Incumplimiento de tareas y actividades.` + (l.length ? ` Se ha comunicado esta situación al representante en ${l.length} ocasión(es) (${fechas(l)}).` : ''); },
-    m_rendimiento: () => nota ? `Bajo rendimiento académico: promedio de ${nota.p.toFixed(2)}/10 en el ${nota.t}.º trimestre, inferior al mínimo requerido (${umbral.toFixed(2)}).` : 'Bajo rendimiento académico.',
-    m_disciplina: () => { const l = porMotivo('m_disciplina'); const cuenta = {}; l.forEach(h => { const n = (tipo(h.tipo_id)?.nombre || h.tipo_nombre || '').toLowerCase(); cuenta[n] = (cuenta[n] || 0) + 1; });
-      const det = Object.entries(cuenta).map(([n, c]) => `${n} (${c})`).join(', '); return `Situaciones disciplinarias reiteradas durante la clase${det ? ': ' + det : ''}.`; },
-    m_inasistencia: () => { const l = porMotivo('m_inasistencia'); return `Inasistencias injustificadas a clases` + (l.length ? `, notificadas al representante el ${fechas(l)}.` : '.'); },
-    m_abandono: () => 'Abandono del aula durante la clase sin autorización del docente.',
-    m_refuerzo: () => 'Inasistencia o incumplimiento de las actividades de refuerzo académico.',
-  };
-  CPP_MOTIVOS.forEach(([m]) => { if (s.motivos[m]) frases.push(T[m]()); });
-  const intro = `El/la estudiante ${nombre}, de ${[s.cursoTxt, s.paralelo].filter(Boolean).join(' ')}, presenta las siguientes dificultades en ${a}:`;
-  s.informe = frases.length ? intro + '\n' + frases.map(f => '• ' + f).join('\n') : `El/la estudiante ${nombre} presenta dificultades en ${a}.`;
   // Acciones: las marcadas + los comunicados registrados en ZauLink
   s.acciones = {};
   if (coms.some(h => (tipo(h.tipo_id)?.campos || []).includes('fecha_reunion'))) s.acciones['Citación al representante'] = true;
@@ -888,7 +913,7 @@ function cppDatos() {
   const x = {}; CPP_MOTIVOS.forEach(([k]) => x[k] = s.motivos[k] ? 'X' : '');
   return { anio_lectivo: anioLectivo(), estudiante: e?.nombre || '', edad: s.edad || '', curso: s.cursoTxt || '', paralelo: s.paralelo || '', jornada: s.jornada || '',
     docente: D.perfil.nombre || '', asignatura: asignatura(s.asig)?.nombre || '', fecha: `${d} de ${MESES[m - 1]} de ${y}`, tutor: s.tutor || '',
-    informe: s.informe, acciones: s.accTxt, anexos: s.anexos, ...x };
+    informe: cppInforme(), acciones: s.accTxt, anexos: s.anexos, ...x };
 }
 let cppPlantilla = null;
 async function cppWord() {
@@ -993,7 +1018,18 @@ function vCPP() {
    <h3>2. Motivo de remisión</h3>
    <div class="cpp-chks">${CPP_MOTIVOS.map(([k, t]) => chk('m', k, t)).join('')}</div>
    <h3>3. Informe de la dificultad presentada</h3>
-   <textarea id="cpp-informe" rows="5">${esc(s.informe)}</textarea>
+   <p class="sample">Al marcar un motivo aparece su texto, que puedes cambiar. En inasistencia, abandono de clase y refuerzo académico agrega también las fechas.</p>
+   ${CPP_MOTIVOS.filter(([m]) => s.motivos[m]).map(([m, t]) => `<div class="cpp-mot">
+    <b>${esc(t)}</b>
+    <textarea data-cpptxt="${m}" rows="3">${esc(s.textos?.[m] ?? '')}</textarea>
+    ${CPP_FECHAS[m] ? `<div class="cpp-fechas"><span class="sample">${esc(CPP_FECHAS[m])}:</span>
+     ${(s.fechas?.[m] || []).map((f, i) => `<span class="cpp-chip">${dmy(f.f + 'T12:00')}${f.h ? ' · ' + esc(f.h) : ''} <button class="x" data-cppdelf="${m}|${i}" aria-label="Quitar">×</button></span>`).join('') || '<span class="sample">ninguna todavía</span>'}
+    </div>
+    <div class="cpp-addf"><input type="date" id="cppf-${m}" value="${iso(new Date())}" aria-label="Fecha">
+     ${m === 'm_abandono' ? `<select id="cpph-${m}" aria-label="Hora de clase">${HORAS.map(h => `<option>${h}</option>`).join('')}</select>` : ''}
+     <button class="sm" data-cppaddf="${m}">Agregar ${m === 'm_abandono' ? 'fecha y hora' : 'fecha'}</button></div>` : ''}
+   </div>`).join('') || '<p class="sample">Marca al menos un motivo de remisión.</p>'}
+   <label>Otras observaciones (opcional)<textarea id="cpp-extra" rows="2" placeholder="Algo más que el tutor deba saber">${esc(s.extra || '')}</textarea></label>
    <h3>4. Acciones realizadas por el docente</h3>
    <div class="cpp-chks">${CPP_ACCIONES.map(x => chk('a', x, x)).join('')}</div>
    <textarea id="cpp-acc" rows="5">${esc(s.accTxt)}</textarea>
@@ -1582,6 +1618,14 @@ document.addEventListener('click', async ev => {
 
   // Formato del informe
   if (d.pltab) { U.plTab = d.pltab; vPlantillas(); scrollTo(0, 0); return; }
+  if (d.cppaddf) {
+    const m = d.cppaddf, f = $('cppf-' + m)?.value, h = $('cpph-' + m)?.value || '';
+    if (!f) { toast('Elige la fecha'); return; }
+    const l = (U.cpp.fechas = U.cpp.fechas || {})[m] = U.cpp.fechas[m] || [];
+    if (!l.some(x => x.f === f && x.h === h)) l.push({ f, h });
+    l.sort((x, y) => (x.f + x.h).localeCompare(y.f + y.h)); vCPP(); return;
+  }
+  if (d.cppdelf) { const [m, i] = d.cppdelf.split('|'); U.cpp.fechas[m].splice(Number(i), 1); vCPP(); return; }
   if (d.cppquitar != null && U.cpp?.fotos) { U.cpp.fotos.splice(Number(d.cppquitar), 1); cppActualizarLineaFotos(); vCPP(); return; }
   if (d.cppcurso) { U.cpp.curso = d.cppcurso; U.cpp.est = ''; U.cpp.fotos = []; vCPP(); return; }
   if (b.id === 'cpp-auto') { await cppAutollenar(); vCPP(); toast('Textos generados de nuevo'); return; }
@@ -1778,7 +1822,7 @@ document.addEventListener('change', async ev => {
   }
   if (id === 'cpp-jornada') { U.cpp.jornada = el.value; lsSet('jornada', el.value); return; }
   if (id === 'cpp-fecha') { U.cpp.fecha = el.value || iso(new Date()); return; }
-  if (el.dataset.cppm) { U.cpp.motivos[el.dataset.cppm] = el.checked; return; }
+  if (el.dataset.cppm) { cppMarcar(el.dataset.cppm, el.checked); vCPP(); return; }
   if (el.dataset.cppa) {
     const k = el.dataset.cppa, linea = `• ${k}.`; U.cpp.acciones[k] = el.checked;
     const lineas = U.cpp.accTxt ? U.cpp.accTxt.split('\n') : [];
@@ -1852,9 +1896,10 @@ document.addEventListener('keydown', ev => {
 });
 document.addEventListener('input', ev => {
   const el = ev.target, dd = el.dataset || {};
+  if (dd.cpptxt && U.cpp) { (U.cpp.textos = U.cpp.textos || {})[dd.cpptxt] = el.value; return; }
   if (dd.cppfoto != null && U.cpp?.fotos?.[dd.cppfoto]) { U.cpp.fotos[dd.cppfoto].desc = el.value; return; }
   if (el.id?.startsWith('cpp-') && U.cpp) {
-    const k = { 'cpp-edad': 'edad', 'cpp-cursotxt': 'cursoTxt', 'cpp-paralelo': 'paralelo', 'cpp-tutor': 'tutor', 'cpp-informe': 'informe', 'cpp-acc': 'accTxt', 'cpp-anexos': 'anexos' }[el.id];
+    const k = { 'cpp-edad': 'edad', 'cpp-cursotxt': 'cursoTxt', 'cpp-paralelo': 'paralelo', 'cpp-tutor': 'tutor', 'cpp-extra': 'extra', 'cpp-acc': 'accTxt', 'cpp-anexos': 'anexos' }[el.id];
     if (k) { U.cpp[k] = el.value; if (k === 'tutor') lsSet('tutor_' + U.cpp.curso, el.value); if (k === 'edad' && U.cpp.est) lsSet('edad_' + U.cpp.est, el.value); }
     return;
   }
