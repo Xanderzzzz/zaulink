@@ -12,7 +12,7 @@ Seguimiento académico y comunicación con representantes. Cada docente entra co
 ## Puesta en marcha (una sola vez)
 
 ### 1. Supabase: base de datos
-1. En tu proyecto de Supabase, abre **SQL Editor → New query**, pega todo el contenido de `supabase/schema.sql` y presiona **Run**. Repite lo mismo con `supabase/permisos.sql`, luego con `supabase/02_calificaciones.sql` luego con `supabase/03_formato_informe.sql` luego con `supabase/04_modulos.sql` luego con `supabase/05_planes.sql` luego con `supabase/06_solo_plan.sql` luego con `supabase/07_plantilla_word.sql`, luego con `supabase/08_convocatorias.sql` luego con `supabase/09_firma.sql` y por último con `supabase/10_correo_propio.sql`.
+1. En tu proyecto de Supabase, abre **SQL Editor → New query**, pega todo el contenido de `supabase/schema.sql` y presiona **Run**. Repite lo mismo con `supabase/permisos.sql`, luego con `supabase/02_calificaciones.sql` luego con `supabase/03_formato_informe.sql` luego con `supabase/04_modulos.sql` luego con `supabase/05_planes.sql` luego con `supabase/06_solo_plan.sql` luego con `supabase/07_plantilla_word.sql`, luego con `supabase/08_convocatorias.sql` luego con `supabase/09_firma.sql` luego con `supabase/10_correo_propio.sql` y por último con `supabase/11_formatos_institucion.sql`.
 2. En **Authentication → Sign In / Providers**, desactiva **Allow new users to sign up**. Así solo tú creas las cuentas de los docentes.
 3. En **Authentication → URL Configuration**, pon:
    - **Site URL:** `https://zaulink.com`

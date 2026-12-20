@@ -298,3 +298,10 @@ table.marcadores code{font-size:12px;white-space:nowrap}
 .msg-full{flex-basis:100%;background:var(--card);border-radius:10px;padding:10px 12px;display:grid;gap:4px}
 .msg-full pre,.rep-msg pre{white-space:pre-wrap;font:inherit;margin:0}
 .rep-msg{border-top:1px solid #ddd;padding:8px 0;break-inside:avoid;display:grid;gap:3px}
+.adm-formatos{display:grid;gap:4px}
+.esq-sucre{justify-content:flex-start}
+.esq-sucre>div{flex:1;display:grid;justify-items:center;text-align:center;font:9pt/1.2 Arial,sans-serif;color:#1f3a68;padding-right:13mm}
+.esq-sucre>div b{font-size:11.5pt}
+.esq-sucre>div i{font-weight:bold;font-size:8.5pt}
+.esq-sucre img{height:15mm}
+label.check input[type=checkbox]{flex:none}

@@ -9,6 +9,7 @@ const partes = s => String(s || '').split('-').map(Number);
 const fechaLarga = s => { const [y, m, d] = partes(s); return `${d} de ${MESES[m - 1]} de ${y}`; };
 const diaReunion = s => { if (!s) return ''; const [y, m, d] = partes(s); return `${DIAS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} de ${MESES[m - 1]}`; };
 const partirCurso = n => { const m = String(n || '').trim().match(/^(.*?)[\s\-"“]+"?([A-Za-z]{1,2})"?”?$/); return m && m[1] ? [m[1].trim(), m[2].toUpperCase()] : [String(n || ''), '']; };
+const anioLectivo = s => { const [y, m] = partes(s); return m >= 9 ? `${y}-${y + 1}` : `${y - 1}-${y}`; };
 const hoyEc = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
 
 function pagina(titulo, cuerpo) {
@@ -20,6 +21,7 @@ function pagina(titulo, cuerpo) {
 .hoja{display:flex;justify-content:center;padding:0 12px 30px}.msg{max-width:520px;margin:60px auto;background:#fff;padding:24px;border-radius:14px;text-align:center}
 .esq{width:100%;max-width:560px;background:#fff;border:1px solid #000;padding:14px 18px;font:15px/1.55 Calibri,Carlito,Arial,sans-serif;display:flex;flex-direction:column;gap:10px}
 .esq p{margin:0}.esq u{text-decoration:none;border-bottom:1px solid #000;padding:0 3px}.cab{display:flex;gap:12px;align-items:center;font:bold 15px/1.25 Arial,sans-serif}.cab img{height:52px}
+.cab.sucre>div{flex:1;display:grid;justify-items:center;text-align:center;font:13px/1.25 Arial,sans-serif;color:#1f3a68}.cab.sucre b{font-size:16px}.cab.sucre i{font-weight:bold;font-size:12px}
 .txt{text-align:justify}.pie{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px;margin-top:14px}
 .firma{display:grid;font-size:13px;position:relative}.rub{position:absolute;left:6px;bottom:34px;height:56px;max-width:170px;object-fit:contain}.firma span{width:170px;border-bottom:1px solid #000;height:30px;margin-bottom:4px}
 table{border-collapse:collapse;font-size:11px}td{border:1px solid #000;padding:3px 8px;height:22px}td.x{width:22px;text-align:center;font-weight:bold}
@@ -50,10 +52,12 @@ export default async function handler(req, res) {
     const { data: cu } = await admin.from('cursos').select('nombre').eq('id', e.curso_id).maybeSingle();
     const [cur, par] = partirCurso(cu?.nombre);
     const X = k => c.motivo === k ? 'X' : '';
-    return html(200, 'Citación · U.E. Consejo Provincial de Pichincha', `
+    return html(200, c.formato === 'sucre' ? 'Citación · Unidad Educativa Sucre' : 'Citación · U.E. Consejo Provincial de Pichincha', `
 <div class="top"><b>Citación a representante</b><button class="btn" onclick="print()">Imprimir o guardar PDF</button></div>
 <div class="hoja"><div class="esq">
- <div class="cab"><img src="/formatos/cpp-logo.jpg" alt=""><div>U.E. “CONSEJO PROVINCIAL DE PICHINCHA”<br>“CITA ATENCIÓN A PADRES DE FAMILIA”</div></div>
+ ${c.formato === 'sucre'
+  ? `<div class="cab sucre"><img src="/formatos/sucre-logo.jpg" alt=""><div><b>UNIDAD EDUCATIVA “SUCRE”</b><span>Año lectivo ${esc(anioLectivo(c.emitida))}</span><span>Quito – Ecuador</span><i>“Sucre: Donde la educación se convierte en innovación”</i></div></div>`
+  : `<div class="cab"><img src="/formatos/cpp-logo.jpg" alt=""><div>U.E. “CONSEJO PROVINCIAL DE PICHINCHA”<br>“CITA ATENCIÓN A PADRES DE FAMILIA”</div></div>`}
  <p>Quito, <u>${esc(fechaLarga(c.emitida))}</u></p>
  <p class="txt">Estimado/a representante del Sr / Srta: <u>${esc(e.nombre)}</u>, estudiante del curso <u>${esc(cur)}</u> paralelo <u>${esc(par || '—')}</u>, en atención a lo que determina el Art. 13, lit. C de la LOEI <b><i>“Apoyar y hacer seguimiento al aprendizaje de sus representados y atender los llamados y requerimientos de los profesores y autoridades de los planteles”</i></b>, se requiere su presencia en la institución el día: <u>${esc(diaReunion(c.fecha_reunion))}</u> del presente año a las <u>${esc(c.hora_reunion)}</u> para tratar asuntos relacionados con la asignatura de: <u>${esc(c.asignatura || '—')}</u>.</p>
  <p>Agradecemos su presencia.</p>

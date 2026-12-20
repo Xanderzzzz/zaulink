@@ -160,7 +160,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 43;
+const VERSION = 44;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -788,7 +788,7 @@ async function vAdmin() {
     <td><input type="date" data-adm="licencia_hasta" value="${esc(d.licencia_hasta || '')}" aria-label="Licencia hasta"></td>
     <td><input type="checkbox" data-adm="activo" ${d.activo ? 'checked' : ''} aria-label="Activo"></td>
     <td>${d.rol === 'admin' ? '<small>todo incluido</small>' : `<select data-adm="plan" aria-label="Plan"><option value="basico" ${d.plan !== 'pro' ? 'selected' : ''}>Básico</option><option value="pro" ${d.plan === 'pro' ? 'selected' : ''}>Pro</option></select>`}</td>
-    <td>${d.rol === 'admin' ? '<small>todos</small>' : `<label class="check" style="font-weight:500;white-space:nowrap"><input type="checkbox" data-adm="mod_cpp" ${(d.modulos || []).includes('cpp') ? 'checked' : ''}> U.E. Consejo Provincial</label>`}</td>
+    <td>${d.rol === 'admin' ? '<small>todos</small>' : `<div class="adm-formatos">${Object.entries(INST).map(([k, v]) => `<label class="check" style="font-weight:500;white-space:nowrap"><input type="checkbox" data-adm="mod_${k}" ${(d.modulos || []).includes(k) ? 'checked' : ''}> ${esc(v.boton)}</label>`).join('')}</div>`}</td>
     <td class="n">${d.estudiantes}</td><td class="n">${d.comunicados30}</td>
     <td><button class="sm" data-clave="${d.id}">Nueva contraseña</button></td></tr>`).join('')}
    </tbody></table></div>
@@ -957,8 +957,15 @@ function vBloqueado(m) {
 // ---------- FORMATO PROPIO (PRUEBA): U.E. CONSEJO PROVINCIAL DE PICHINCHA ----------
 // Hoja de reporte del docente de asignatura al docente tutor. Se ve en Plantillas solo para
 // administradores y para los docentes a quienes el administrador se lo habilita (pestaña Docentes).
-const CPP_ARCHIVO = '/formatos/cpp-reporte-tutor.docx';
-const verCPP = () => esAdmin() || (D.perfil?.modulos || []).includes('cpp');
+// Formatos propios de cada institución. El administrador los habilita por docente (pestaña Docentes).
+const INST = {
+  cpp: { boton: 'U.E. Consejo Provincial', nombre: 'U.E. Consejo Provincial de Pichincha', reporte: 'Hoja de reporte al tutor', archivo: '/formatos/cpp-reporte-tutor.docx' },
+  sucre: { boton: 'U.E. Sucre', nombre: 'Unidad Educativa Sucre', reporte: 'Informe de novedad', archivo: '/formatos/sucre-informe-novedad.docx' },
+};
+const formatosHab = () => Object.keys(INST).filter(k => esAdmin() || (D.perfil?.modulos || []).includes(k));
+const verCPP = () => formatosHab().length > 0;          // ¿tiene algún formato institucional?
+const instActual = () => { const h = formatosHab(); return h.includes(U.inst) ? U.inst : h[0]; };
+const esSucre = () => instActual() === 'sucre';
 const CPP_MOTIVOS = [['m_tareas', 'Incumplimiento de tareas'], ['m_rendimiento', 'Bajo rendimiento'], ['m_disciplina', 'Situación disciplinaria'],
   ['m_inasistencia', 'Inasistencia a clases'], ['m_abandono', 'Abandono de la clase'], ['m_refuerzo', 'Inasistencia y/o incumplimiento de refuerzo académico']];
 const CPP_ACCIONES = ['Diálogo con el estudiante', 'Llamado de atención verbal', 'Cambio de puesto en el aula', 'Registro en el anecdotario', 'Refuerzo académico en clase', 'Citación al representante'];
@@ -1065,12 +1072,38 @@ function cppDatos() {
     docente: D.perfil.nombre || '', asignatura: asignatura(s.asig)?.nombre || '', fecha: `${d} de ${MESES[m - 1]} de ${y}`, tutor: s.tutor || '',
     informe: cppInforme(), acciones: s.accTxt, anexos: s.anexos, ...x };
 }
-let cppPlantilla = null;
+const cppPlantillas = {};
+// Párrafos del cuerpo del informe en XML de Word; **texto** sale en negrita
+const parrafosWord = txt => String(txt || '').split('\n').filter(l => l.trim()).map(l => '<w:p><w:pPr><w:spacing w:after="40"/><w:jc w:val="both"/></w:pPr>'
+  + l.split(/(\*\*[^*]+\*\*)/).filter(Boolean).map(seg => { const b = /^\*\*[^*]+\*\*$/.test(seg), t = b ? seg.slice(2, -2) : seg;
+    return `<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/>${b ? '<w:b/><w:bCs/>' : ''}</w:rPr><w:t xml:space="preserve">${xmlEsc(t)}</w:t></w:r>`; }).join('') + '</w:p>').join('');
+const ASUNTO_MOTIVO = { m_tareas: 'incumplimiento de tareas', m_rendimiento: 'bajo rendimiento académico', m_disciplina: 'situación disciplinaria', m_inasistencia: 'inasistencia a clases', m_abandono: 'abandono de la clase', m_refuerzo: 'incumplimiento del refuerzo académico' };
+function asuntoAuto() {
+  const l = CPP_MOTIVOS.filter(([m]) => U.cpp.motivos[m]).map(([m]) => ASUNTO_MOTIVO[m]);
+  if (!l.length) return 'Novedad académica.';
+  const t = l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1] : l[0];
+  return t[0].toUpperCase() + t.slice(1) + '.';
+}
+function sucreCuerpo() {
+  const s = U.cpp, e = estudiante(s.est); if (!e) return '';
+  const a = asignatura(s.asig)?.nombre || 'la asignatura';
+  const l = [`Por medio del presente, informo que el/la estudiante **${e.nombre}**, de ${curso(e.curso_id)?.nombre || ''}, presenta las siguientes novedades en la asignatura de **${a}**:`];
+  CPP_MOTIVOS.filter(([m]) => s.motivos[m]).forEach(([m]) => l.push('• ' + ((s.textos?.[m] ?? '').trim() || cppTextoBase(m)) + cppFechasTxt(m)));
+  if ((s.extra || '').trim()) l.push(s.extra.trim());
+  if ((s.accTxt || '').trim()) { l.push('Acciones realizadas:'); s.accTxt.split('\n').filter(x => x.trim()).forEach(x => l.push(x.trim().startsWith('•') ? x.trim() : '• ' + x.trim())); }
+  return l.join('\n');
+}
+function sucreDatos() {
+  const s = U.cpp, [y, m, d] = s.fecha.split('-').map(Number);
+  return { fecha: `${d} de ${MESES[m - 1]} de ${y}`, para: s.tutor || '', docente: D.perfil.nombre || '', asunto: (s.asunto || '').trim() || asuntoAuto(),
+    cuerpo: parrafosWord(sucreCuerpo()), hay_anexos: !!((s.anexos || '').trim() || s.fotos?.length), anexos: s.anexos || '' };
+}
 async function cppWord() {
   if (!U.cpp.est) throw new Error('Elige un estudiante.');
   await cargarWordLibs();
-  if (!cppPlantilla) { const r = await fetch(CPP_ARCHIVO, { cache: 'no-cache' }); if (!r.ok) throw new Error('No se pudo cargar el formato. Revisa tu internet.'); cppPlantilla = bytesAb64(await r.arrayBuffer()); }
-  return agregarFotosWord(rellenarWord(cppPlantilla, cppDatos()), U.cpp.fotos);
+  const k = instActual();
+  if (!cppPlantillas[k]) { const r = await fetch(INST[k].archivo, { cache: 'no-cache' }); if (!r.ok) throw new Error('No se pudo cargar el formato. Revisa tu internet.'); cppPlantillas[k] = bytesAb64(await r.arrayBuffer()); }
+  return agregarFotosWord(rellenarWord(cppPlantillas[k], k === 'sucre' ? sucreDatos() : cppDatos()), U.cpp.fotos);
 }
 // ---- Fotos de evidencia (anexos): se reducen en el celular y se agregan al final del Word ----
 const CPP_MAX_FOTOS = 8;
@@ -1103,7 +1136,7 @@ function agregarFotosWord(b64, fotos) {
   if (!/Extension="jpeg"/i.test(ct)) { ct = ct.replace('<Default ', '<Default Extension="jpeg" ContentType="image/jpeg"/><Default '); zip.file('[Content_Types].xml', ct); }
   const MAXW = 5120640, MAXH = 3474720;   // 5,6 × 3,8 pulgadas: dos fotos por página
   const fuente = '<w:rFonts w:ascii="Cambria" w:hAnsi="Cambria"/>';
-  let cuerpo = `<w:p><w:r><w:br w:type="page"/></w:r></w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr>${fuente}<w:b/></w:rPr><w:t>ANEXOS: EVIDENCIAS</w:t></w:r></w:p>`;
+  let cuerpo = `<w:p><w:pPr><w:pageBreakBefore/><w:jc w:val="center"/></w:pPr><w:r><w:rPr>${fuente}<w:b/></w:rPr><w:t>ANEXOS: EVIDENCIAS</w:t></w:r></w:p>`;
   fotos.forEach((f, i) => {
     const id = 'rIdZlFoto' + (i + 1), nombre = `media/zl_anexo${i + 1}.jpeg`;
     zip.file('word/' + nombre, b64aBytes(f.b64));
@@ -1144,6 +1177,10 @@ const esConvocatoria = t => !!t && camposDe(t).includes('fecha_reunion');
 const motivoConv = t => { const k = t?.clave || '';
   return ['indisciplina', 'celular', 'conducta'].includes(k) ? 'disciplina' : ['rendimiento', 'alerta_notas', 'tareas', 'actividades'].includes(k) ? 'academico' : 'otros'; };
 const convPendientes = () => (D.convs || []).filter(c => !c.impresa);
+// Formato (institución) de cada convocatoria; las antiguas sin dato usan el primer formato habilitado
+const fmtDe = c => c?.formato && INST[c.formato] ? c.formato : (formatosHab()[0] || 'cpp');
+const convFormato = () => instActual() || 'cpp';
+const convDeInst = l => l.filter(c => fmtDe(c) === instActual());
 // Enlace temporal de la citación (se agrega al mensaje de WhatsApp)
 const DIAS_ENLACE = 15;
 const nuevoToken = () => { const a = crypto.getRandomValues(new Uint8Array(20)), c = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'; return [...a].map(x => c[x % 62]).join(''); };
@@ -1179,7 +1216,10 @@ async function agregarConv(t, e, silencio) {
     if (!silencio) toast('Ya está en la lista para imprimir'); return;
   }
   try {
-    const fila = await q(sb.from('convocatorias').insert({ estudiante_id: e.id, tipo_id: t.id, motivo: motivoConv(t), asignatura: U.asig || '', fecha_reunion: x.fecha_reunion, hora_reunion: x.hora_reunion, emitida: iso(new Date()), token: tk.token, vence: tk.vence }).select('*').single());
+    const datos = { estudiante_id: e.id, tipo_id: t.id, motivo: motivoConv(t), asignatura: U.asig || '', fecha_reunion: x.fecha_reunion, hora_reunion: x.hora_reunion, emitida: iso(new Date()), token: tk.token, vence: tk.vence };
+    let fila;
+    try { fila = await q(sb.from('convocatorias').insert({ ...datos, formato: convFormato() }).select('*').single()); }
+    catch (err) { if (!/formato/i.test(String(err?.message))) throw err; fila = await q(sb.from('convocatorias').insert(datos).select('*').single()); }
     (D.convs = D.convs || []).push(fila);
     toast(`Convocatoria agregada para imprimir (${convPendientes().length} en la lista)`);
   } catch (err) {
@@ -1187,11 +1227,16 @@ async function agregarConv(t, e, silencio) {
   }
 }
 const diaReunion = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return `${DIAS[new Date(y, m - 1, d).getDay()]} ${d} de ${MESES[m - 1]}`; };
+function cabEsquela(fmt, emitida) {
+  if (fmt === 'sucre') { const d = emitida ? new Date(emitida + 'T12:00') : new Date();
+    return `<div class="esq-cab esq-sucre"><img src="/formatos/sucre-logo.jpg" alt=""><div><b>UNIDAD EDUCATIVA “SUCRE”</b><span>Año lectivo ${anioLectivo(d)}</span><span>Quito – Ecuador</span><i>“Sucre: Donde la educación se convierte en innovación”</i></div></div>`; }
+  return `<div class="esq-cab"><img src="/formatos/cpp-logo.jpg" alt=""><div>U.E. “CONSEJO PROVINCIAL DE PICHINCHA”<br>“CITA ATENCIÓN A PADRES DE FAMILIA”</div></div>`;
+}
 function esquelaHTML(c) {
   const e = estudiante(c.estudiante_id), [cur, par] = partirCurso(curso(e?.curso_id)?.nombre), [y, m, d] = (c.emitida || iso(new Date())).split('-').map(Number);
   const X = k => c.motivo === k ? 'X' : '';
   return `<div class="esq">
-   <div class="esq-cab"><img src="/formatos/cpp-logo.jpg" alt=""><div>U.E. “CONSEJO PROVINCIAL DE PICHINCHA”<br>“CITA ATENCIÓN A PADRES DE FAMILIA”</div></div>
+   ${cabEsquela(fmtDe(c), c.emitida)}
    <p>Quito, <u>${d} de ${MESES[m - 1]} de ${y}</u></p>
    <p class="esq-txt">Estimado/a representante del Sr / Srta: <u>${esc(e?.nombre || '')}</u>, estudiante del curso <u>${esc(cur)}</u> paralelo <u>${esc(par || '—')}</u>, en atención a lo que determina el Art. 13, lit. C de la LOEI <b><i>“Apoyar y hacer seguimiento al aprendizaje de sus representados y atender los llamados y requerimientos de los profesores y autoridades de los planteles”</i></b>, se requiere su presencia en la institución el día: <u>${esc(diaReunion(c.fecha_reunion))}</u> del presente año a las <u>${esc(c.hora_reunion)}</u> para tratar asuntos relacionados con la asignatura de: <u>${esc(c.asignatura || '—')}</u>.</p>
    <p>Agradecemos su presencia.</p>
@@ -1212,7 +1257,7 @@ function ajustarHojas() {
 }
 function vConvocatorias() {
   U.convSel = U.convSel || {};
-  const pend = convPendientes(), impresas = (D.convs || []).filter(c => c.impresa).slice(-20).reverse();
+  const pend = convDeInst(convPendientes()), impresas = convDeInst((D.convs || []).filter(c => c.impresa)).slice(-20).reverse();
   pend.forEach(c => { if (!(c.id in U.convSel)) U.convSel[c.id] = true; });
   const sel = pend.filter(c => U.convSel[c.id]);
   const fila = (c, impresa) => { const e = estudiante(c.estudiante_id);
@@ -1235,7 +1280,7 @@ function vConvocatorias() {
   app.innerHTML = avisoLicencia() + plSelector() + cppSub() + cuerpo;
   ajustarHojas();
 }
-const cppSub = () => `<div class="cursos noprint" style="margin-bottom:14px"><button data-cppsub="reporte" aria-pressed="${U.cppSub !== 'conv'}">Hoja de reporte al tutor</button><button data-cppsub="conv" aria-pressed="${U.cppSub === 'conv'}">Convocatorias${convPendientes().length ? ` (${convPendientes().length})` : ''}</button></div>`;
+const cppSub = () => `<div class="cursos noprint" style="margin-bottom:14px"><button data-cppsub="reporte" aria-pressed="${U.cppSub !== 'conv'}">${esc(INST[instActual()].reporte)}</button><button data-cppsub="conv" aria-pressed="${U.cppSub === 'conv'}">Convocatorias${convDeInst(convPendientes()).length ? ` (${convDeInst(convPendientes()).length})` : ''}</button></div>`;
 function imprimirConv() {
   let st = $('conv-print'); if (!st) { st = document.createElement('style'); st.id = 'conv-print'; st.textContent = '@page{size:A4 landscape;margin:0}'; document.head.appendChild(st); }
   document.querySelectorAll('.conv-hoja').forEach(h => h.style.zoom = 1);
@@ -1257,25 +1302,28 @@ function vCPP() {
   const chk = (grupo, k, txt) => `<label class="chk"><input type="checkbox" data-cpp${grupo}="${esc(k)}" ${(grupo === 'm' ? s.motivos : s.acciones)[k] ? 'checked' : ''}> ${esc(txt)}</label>`;
   app.innerHTML = avisoLicencia() + plSelector() + cppSub() + `<div class="cpp">
   <div class="panel noprint">
-   <h2>Hoja de reporte al docente tutor</h2>
-   <p class="sample">Formato de la U.E. Consejo Provincial de Pichincha. Elige el estudiante: ZauLink llena los datos y propone el informe, las acciones y los anexos con lo que ya registraste. Revisa y corrige lo que haga falta.</p>
+   <h2>${esSucre() ? 'Informe de novedad académica' : 'Hoja de reporte al docente tutor'}</h2>
+   <p class="sample">Formato de la ${esc(INST[instActual()].nombre)}. Elige el estudiante: ZauLink llena los datos y propone el informe, las acciones y los anexos con lo que ya registraste. Revisa y corrige lo que haga falta.</p>
    <div class="cursos">${D.cursos.map(x => `<button data-cppcurso="${x.id}" aria-pressed="${x.id === c.id}">${esc(x.nombre)}</button>`).join('')}</div>
    <div class="cpp-grid">
     <label>Estudiante<select id="cpp-est"><option value="">Elige un estudiante</option>${ests.map(x => `<option value="${x.id}" ${x.id === s.est ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
     <label>Asignatura<select id="cpp-asig">${D.asignaturas.map(a => `<option value="${a.id}" ${a.id === s.asig ? 'selected' : ''}>${esc(a.nombre)}</option>`).join('')}</select></label>
+    ${esSucre() ? `<label>Fecha del informe<input id="cpp-fecha" type="date" value="${esc(s.fecha)}"></label>
+    <label>Para: docente tutor (se recuerda para este curso)<input id="cpp-tutor" value="${esc(s.tutor || '')}" placeholder="Ej.: MSc. Nombre Apellido"></label>` : `
     <label>Edad<input id="cpp-edad" inputmode="numeric" maxlength="3" value="${esc(s.edad || '')}" placeholder="Ej.: 13"></label>
     <label>Fecha de reporte<input id="cpp-fecha" type="date" value="${esc(s.fecha)}"></label>
     <label>Año/Curso<input id="cpp-cursotxt" value="${esc(s.cursoTxt)}"></label>
     <label>Paralelo<input id="cpp-paralelo" value="${esc(s.paralelo)}"></label>
     <label>Jornada<select id="cpp-jornada">${['MATUTINA', 'VESPERTINA', 'NOCTURNA'].map(j => `<option ${j === s.jornada ? 'selected' : ''}>${j}</option>`).join('')}</select></label>
-    <label>Docente tutor (se recuerda para este curso)<input id="cpp-tutor" value="${esc(s.tutor || '')}" placeholder="Nombre del tutor del curso"></label>
+    <label>Docente tutor (se recuerda para este curso)<input id="cpp-tutor" value="${esc(s.tutor || '')}" placeholder="Nombre del tutor del curso"></label>`}
    </div>
-   <p class="sample" style="margin:0"><b>Docente que reporta:</b> ${esc(D.perfil.nombre || '(pon tu nombre en Mi perfil)')} · <b>Año lectivo:</b> ${anioLectivo()}</p>
+   <p class="sample" style="margin:0"><b>${esSucre() ? 'De' : 'Docente que reporta'}:</b> ${esc(D.perfil.nombre || '(pon tu nombre en Mi perfil)')}${esSucre() ? '' : ` · <b>Año lectivo:</b> ${anioLectivo()}`}</p>
   </div>
   ${e ? `<div class="panel noprint">
-   <h3>2. Motivo de remisión</h3>
+   <h3>${esSucre() ? 'Motivo de la novedad' : '2. Motivo de remisión'}</h3>
    <div class="cpp-chks">${CPP_MOTIVOS.map(([k, t]) => chk('m', k, t)).join('')}</div>
-   <h3>3. Informe de la dificultad presentada</h3>
+   ${esSucre() ? `<label>Asunto<input id="cpp-asunto" value="${esc(s.asunto || '')}" placeholder="${esc(asuntoAuto())}"></label><p class="sample" style="margin:0">Si lo dejas vacío, se arma solo con los motivos marcados.</p>` : ''}
+   <h3>${esSucre() ? 'Detalle de la novedad' : '3. Informe de la dificultad presentada'}</h3>
    <p class="sample">Al marcar un motivo aparece su texto, que puedes cambiar. En inasistencia, abandono de clase y refuerzo académico agrega también las fechas.</p>
    ${CPP_MOTIVOS.filter(([m]) => s.motivos[m]).map(([m, t]) => `<div class="cpp-mot">
     <b>${esc(t)}</b>
@@ -1288,10 +1336,10 @@ function vCPP() {
      <button class="sm" data-cppaddf="${m}">Agregar ${m === 'm_abandono' ? 'fecha y hora' : 'fecha'}</button></div>` : ''}
    </div>`).join('') || '<p class="sample">Marca al menos un motivo de remisión.</p>'}
    <label>Otras observaciones (opcional)<textarea id="cpp-extra" rows="2" placeholder="Algo más que el tutor deba saber">${esc(s.extra || '')}</textarea></label>
-   <h3>4. Acciones realizadas por el docente</h3>
+   <h3>${esSucre() ? 'Acciones realizadas' : '4. Acciones realizadas por el docente'}</h3>
    <div class="cpp-chks">${CPP_ACCIONES.map(x => chk('a', x, x)).join('')}</div>
    <textarea id="cpp-acc" rows="5">${esc(s.accTxt)}</textarea>
-   <h3>5. Anexos</h3>
+   <h3>${esSucre() ? 'Evidencias adjuntas' : '5. Anexos'}</h3>
    <textarea id="cpp-anexos" rows="3">${esc(s.anexos)}</textarea>
    <div class="cpp-fotos">
     ${(s.fotos || []).map((f, i) => `<div class="cpp-foto"><img src="data:image/jpeg;base64,${f.b64}" alt="Anexo ${i + 1}">
@@ -1677,7 +1725,7 @@ function vFormatoInforme() {
   if (usaWord()) vistaWord();
 }
 function refrescarVista() { const v = $('fmt-vista'); if (!v || !U.fmt) return; if (usaWord()) { clearTimeout(U.tWord); U.tWord = setTimeout(vistaWord, 600); return; } v.innerHTML = htmlInforme(datosEjemplo(), U.fmt); }
-const plSelector = () => `<div class="cursos noprint" style="margin-bottom:14px"><button data-pltab="comunicados" aria-pressed="${U.plTab !== 'informe' && U.plTab !== 'cpp'}">Comunicados</button><button data-pltab="informe" aria-pressed="${U.plTab === 'informe'}">Formato del informe${modulo('calificaciones') ? '' : ' ' + CANDADO}</button>${verCPP() ? `<button data-pltab="cpp" aria-pressed="${U.plTab === 'cpp'}">U.E. Consejo Provincial</button>` : ''}</div>`;
+const plSelector = () => `<div class="cursos noprint" style="margin-bottom:14px"><button data-pltab="comunicados" aria-pressed="${U.plTab !== 'informe' && U.plTab !== 'cpp'}">Comunicados</button><button data-pltab="informe" aria-pressed="${U.plTab === 'informe'}">Formato del informe${modulo('calificaciones') ? '' : ' ' + CANDADO}</button>${formatosHab().map(k => `<button data-pltab="cpp" data-inst="${k}" aria-pressed="${U.plTab === 'cpp' && instActual() === k}">${esc(INST[k].boton)}</button>`).join('')}</div>`;
 
 // Reduce el logo para que pese poco (se guarda junto al formato)
 function leerLogo(file) {
@@ -1890,7 +1938,7 @@ document.addEventListener('click', async ev => {
   if (d.colaomitir) { colaWa.shift(); pintarColaWa(); return; }
 
   // Formato del informe
-  if (d.pltab) { U.plTab = d.pltab; vPlantillas(); scrollTo(0, 0); return; }
+  if (d.pltab) { U.plTab = d.pltab; if (d.inst && d.inst !== instActual()) { U.inst = d.inst; U.cpp = null; U.convSel = {}; } vPlantillas(); scrollTo(0, 0); return; }
   if (b.id === 'gm-conectar') {
     b.disabled = true; b.textContent = 'Abriendo Google…';
     try { const r = await api('/api/gmail', { accion: 'conectar', app: EN_APP }); location.href = r.url; } catch (e) { toast(errorTxt(e)); b.disabled = false; b.textContent = 'Conectar mi Gmail'; }
@@ -1904,7 +1952,7 @@ document.addEventListener('click', async ev => {
   }
   if (b.id === 'pf-quitarfirma') { if (await guardarFirma({ firma_img: null, usar_firma: false })) toast('Firma quitada'); vPerfil(); return; }
   if (d.cppsub) { U.cppSub = d.cppsub; U.convOtra = null; vCPP(); return; }
-  if (d.convir) { U.tab = 'plantillas'; U.plTab = 'cpp'; U.cppSub = 'conv'; U.convOtra = null; render(); scrollTo(0, 0); return; }
+  if (d.convir) { const f = fmtDe(convPendientes()[0]); if (f !== instActual()) { U.inst = f; U.cpp = null; } U.tab = 'plantillas'; U.plTab = 'cpp'; U.cppSub = 'conv'; U.convOtra = null; render(); scrollTo(0, 0); return; }
   if (d.convadd) { await agregarConv(tipo(d.convadd), alumno()); vPanel(); return; }
   if (d.convanular) {
     if (U.armado !== 'anular' + d.convanular) { U.armado = 'anular' + d.convanular; b.textContent = '¿Seguro? Toca otra vez'; return; }
@@ -1917,7 +1965,7 @@ document.addEventListener('click', async ev => {
   if (b.id === 'conv-imprimir') { U.convOtra = null; U.convPreguntar = true; vConvocatorias(); imprimirConv(); return; }
   if (b.id === 'conv-nomarcar') { U.convPreguntar = false; vConvocatorias(); return; }
   if (b.id === 'conv-marcar') {
-    const ids = convPendientes().filter(c => U.convSel[c.id]).map(c => c.id);
+    const ids = convDeInst(convPendientes()).filter(c => U.convSel[c.id]).map(c => c.id);
     try { if (ids.length) await q(sb.from('convocatorias').update({ impresa: true }).in('id', ids)); D.convs.forEach(c => { if (ids.includes(c.id)) c.impresa = true; }); toast('Listo: ' + ids.length + ' marcada(s) como impresas'); } catch (e) { toast(errorTxt(e)); }
     U.convPreguntar = false; vConvocatorias(); return;
   }
@@ -1935,7 +1983,7 @@ document.addEventListener('click', async ev => {
   if (b.id === 'cpp-ver') { cppVista(false); return; }
   if (b.id === 'cpp-imprimir') { cppVista(true); return; }
   if (b.id === 'cpp-word') {
-    try { const e = estudiante(U.cpp.est); await descargarB64(limpiaNombreArchivo('Reporte al tutor ' + e.nombre) + '.docx', await cppWord(), MIME_DOCX); } catch (e) { toast(e.message || 'No se pudo generar el Word'); }
+    try { const e = estudiante(U.cpp.est); await descargarB64(limpiaNombreArchivo((esSucre() ? 'Informe de novedad ' : 'Reporte al tutor ') + e.nombre) + '.docx', await cppWord(), MIME_DOCX); } catch (e) { toast(e.message || 'No se pudo generar el Word'); }
     return;
   }
   if (d.plinforme) { U.tab = 'plantillas'; U.plTab = 'informe'; render(); scrollTo(0, 0); return; }
@@ -2193,7 +2241,7 @@ document.addEventListener('change', async ev => {
     const did = el.closest('tr').dataset.doc, doc = U.admin.find(x => x.id === did);
     let campo = el.dataset.adm, val = el.type === 'checkbox' ? el.checked : (el.value || null);
     if (campo.startsWith('mod_')) { const m = campo.slice(4); val = [...new Set([...(doc.modulos || []).filter(x => x !== m), ...(el.checked ? [m] : [])])]; campo = 'modulos'; }
-    try { await api('/api/admin', { accion: 'actualizar', id: did, [campo]: val }); Object.assign(doc, { [campo]: val }); if (campo === 'plan') doc.modulos = (doc.modulos || []).filter(x => x === 'cpp'); toast(campo === 'plan' ? 'Plan cambiado a ' + (NOMBRE_PLAN[val] || val) : 'Guardado'); vAdmin(); } catch (e) { toast(e.message); }
+    try { await api('/api/admin', { accion: 'actualizar', id: did, [campo]: val }); Object.assign(doc, { [campo]: val }); if (campo === 'plan') doc.modulos = (doc.modulos || []).filter(x => x in INST); toast(campo === 'plan' ? 'Plan cambiado a ' + (NOMBRE_PLAN[val] || val) : 'Guardado'); vAdmin(); } catch (e) { toast(e.message); }
   }
 });
 
@@ -2211,7 +2259,7 @@ document.addEventListener('input', ev => {
   if (dd.cpptxt && U.cpp) { (U.cpp.textos = U.cpp.textos || {})[dd.cpptxt] = el.value; return; }
   if (dd.cppfoto != null && U.cpp?.fotos?.[dd.cppfoto]) { U.cpp.fotos[dd.cppfoto].desc = el.value; return; }
   if (el.id?.startsWith('cpp-') && U.cpp) {
-    const k = { 'cpp-edad': 'edad', 'cpp-cursotxt': 'cursoTxt', 'cpp-paralelo': 'paralelo', 'cpp-tutor': 'tutor', 'cpp-extra': 'extra', 'cpp-acc': 'accTxt', 'cpp-anexos': 'anexos' }[el.id];
+    const k = { 'cpp-edad': 'edad', 'cpp-cursotxt': 'cursoTxt', 'cpp-paralelo': 'paralelo', 'cpp-tutor': 'tutor', 'cpp-extra': 'extra', 'cpp-asunto': 'asunto', 'cpp-acc': 'accTxt', 'cpp-anexos': 'anexos' }[el.id];
     if (k) { U.cpp[k] = el.value; if (k === 'tutor') lsSet('tutor_' + U.cpp.curso, el.value); if (k === 'edad' && U.cpp.est) lsSet('edad_' + U.cpp.est, el.value); }
     return;
   }
