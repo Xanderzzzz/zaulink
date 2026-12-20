@@ -20,5 +20,6 @@ export default async function handler(req, res) {
     const { data } = await adminClient().from('perfiles').select('nombre,correo_respuesta,email,telefono').eq('rol', 'admin').order('creado').limit(1);
     if (data?.[0]) contacto = { nombre: data[0].nombre || 'ZauLink', correo: data[0].correo_respuesta || data[0].email || '', telefono: data[0].telefono || '' };
   } catch {}
-  responder(res, 200, { url, anonKey, marca: env('NOMBRE_MARCA', 'ZauLink'), contacto });
+  const limites = { basico: parseInt(env('LIMITE_BASICO', '25'), 10) || 25, pro: parseInt(env('LIMITE_DIARIO', '80'), 10) || 80 };
+  responder(res, 200, { url, anonKey, marca: env('NOMBRE_MARCA', 'ZauLink'), contacto, limites });
 }

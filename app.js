@@ -61,7 +61,7 @@ function leerNomina(filas) {
 }
 
 // ---------- estado ----------
-let CONTACTO = null;
+let CONTACTO = null, LIMITES = null;
 let sb = null, sesion = null;
 const D = { perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [], actividades: [], alertas: [], notas: {} };
 const U = { plTab: 'comunicados', fmt: null, fmtCambios: false, fmtFoco: 'intro', nCurso: null, nAsig: null, nTri: 1, infEst: null, infVolver: null, infObs: {}, tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
@@ -72,7 +72,11 @@ const estDe = cid => D.estudiantes.filter(e => e.curso_id === cid).sort((a, b) =
 const alumno = () => D.estudiantes.find(e => e.id === U.estId && e.curso_id === U.cursoId);
 const conteo = (estId, tipoId) => D.coms.filter(c => c.estudiante_id === estId && (!tipoId || c.tipo_id === tipoId)).length;
 const licenciaOk = () => { const p = D.perfil; if (!p || !p.activo) return false; return !p.licencia_hasta || p.licencia_hasta >= iso(new Date()); };
-const modulo = m => D.perfil?.rol === 'admin' || (D.perfil?.modulos || []).includes(m);
+const esPro = () => D.perfil?.rol === 'admin' || D.perfil?.plan === 'pro';
+const modulo = m => esPro() || (D.perfil?.modulos || []).includes(m);
+const NOMBRE_PLAN = { basico: 'Básico', pro: 'Pro' };
+const limiteCorreos = () => esPro() ? (LIMITES?.pro || 80) : (LIMITES?.basico || 25);
+const correosHoy = () => { const h = iso(new Date()); return D.coms.filter(c => c.canal === 'correo' && iso(new Date(c.creado)) === h).length; };
 const CANDADO = '<svg class="candado-ico" viewBox="0 0 24 24" aria-label="bloqueado"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 0 1 6 0v3z"/></svg>';
 const esAdmin = () => D.perfil?.rol === 'admin';
 
@@ -124,7 +128,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 22;
+const VERSION = 23;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -141,7 +145,7 @@ async function iniciar() {
     const cfg = await fetch('/api/config').then(r => r.json());
     if (!cfg.url) throw new Error(cfg.error || 'Configuración incompleta');
     sb = supabase.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: true, autoRefreshToken: true } });
-    CONTACTO = cfg.contacto || null;
+    CONTACTO = cfg.contacto || null; LIMITES = cfg.limites || null;
   } catch (e) {
     app.innerHTML = `<div class="cargando"><p>No se pudo conectar con el servidor. ${esc(e.message)}</p></div>`;
     return;
@@ -282,6 +286,7 @@ function vPanel() {
    <label>Estudiante<select id="p-est"><option value="">Elige un estudiante</option>${estDe(U.cursoId).map(x => { const n = conteo(x.id); return `<option value="${x.id}" ${x.id === U.estId ? 'selected' : ''}>${esc(x.nombre)}${n ? ` · ${n} novedad${n > 1 ? 'es' : ''}` : ''}</option>`; }).join('')}</select></label>
    <label>Asignatura / módulo<select id="p-asig"><option value="">${D.asignaturas.length ? 'Elige la asignatura' : 'Agrega asignaturas en «Cursos y estudiantes»'}</option>${D.asignaturas.map(a => `<option ${a.nombre === U.asig ? 'selected' : ''}>${esc(a.nombre)}</option>`).join('')}</select></label>
    <div class="contacto">${e ? `<span><b>Representante:</b> ${esc(e.representante || 'sin registrar')}</span><span><b>Correo:</b> ${esc(correo || 'sin registrar')}</span><span><b>WhatsApp:</b> ${esc(tel ? '+' + tel : 'sin registrar')}</span>` : '<span>Elige un estudiante para ver los datos de su representante.</span>'}</div>
+   <p class="sample"><b>Correos de hoy: ${correosHoy()} de ${limiteCorreos()}</b>${esPro() ? '' : ' (plan Básico)'} · WhatsApp sin límite.</p>
    <p class="sample">Toca «Enviar correo» en el comunicado que corresponda; luego, si quieres, «WhatsApp» para enviar el mismo mensaje. Todo queda registrado en el Resumen.</p>
   </div>
   <div class="acts">${D.tipos.filter(t => t.activo !== false && t.clave !== 'alerta_notas').map(t => fila(t, e)).join('') || '<p class="vacio">No tienes tipos de comunicado. Créalos en «Plantillas».</p>'}</div>
@@ -412,7 +417,7 @@ function vPlantillas() {
   app.innerHTML = avisoLicencia() + plSelector() + `<div class="two">
   <div class="panel side"><h2>Tipos de comunicado</h2>
    ${D.tipos.filter(x => x.clave !== 'alerta_notas' || modulo('calificaciones')).map(x => `<button class="item" data-ted="${x.id}" aria-pressed="${x.id === U.tipoEd}">${esc(x.nombre)}</button>`).join('')}
-   <button class="pri" id="t-nuevo">Nuevo tipo</button>
+   <button class="pri" id="t-nuevo">Nuevo tipo${modulo('tipos') ? '' : ' ' + CANDADO}</button>
    <button id="t-reset">${U.armado === 'reset' ? '¿Seguro? Se reemplazan todas' : 'Restaurar plantillas originales'}</button>
   </div>
   <div class="panel">${t ? `
@@ -433,6 +438,8 @@ function vPerfil() {
   <div class="panel side"><h2>Mi perfil</h2>
    <p style="margin:0">Estos datos aparecen en tus comunicados: tu nombre como remitente, tu firma, la institución y el lugar de las reuniones.</p>
    <p style="margin:0"><b>Cuenta:</b> ${esc(p.email || '')}<br><b>Licencia:</b> ${licenciaOk() ? (p.licencia_hasta ? 'vigente hasta el ' + esc(fechaCorta(p.licencia_hasta)) : 'vigente') : 'no activa'}</p>
+   <p style="margin:0"><b>Plan:</b> ${esc(NOMBRE_PLAN[p.plan] || 'Básico')}${esAdmin() ? ' (administrador: todo incluido)' : ''} · <b>Correos de hoy:</b> ${correosHoy()} de ${limiteCorreos()}</p>
+   ${esPro() ? '' : '<button class="sm" data-verpro="1" style="justify-self:start">Ver qué incluye el Plan Pro</button>'}
   </div>
   <form class="panel" id="f-perfil">
    <label>Nombre del docente (así lo verá el representante como remitente)<input id="pf-nombre" value="${esc(p.nombre)}"></label>
@@ -474,19 +481,18 @@ async function vAdmin() {
    <label>Correo (será su usuario)<input id="a-email" type="email" required></label>
    <label>Contraseña temporal<input id="a-clave" value="${genClave()}" required minlength="8"></label>
    <label>Licencia hasta<input id="a-hasta" type="date" value="${iso(en1)}"></label>
-   <label>Plan<input id="a-plan" value="basico"></label>
-   <label class="check"><input type="checkbox" id="a-mod-cal"> Incluir módulo de Calificaciones</label>
+   <label>Plan<select id="a-plan"><option value="basico">Básico (${LIMITES?.basico || 25} correos/día)</option><option value="pro">Pro (todo incluido)</option></select></label>
    <button class="pri">Crear cuenta</button>
    <p class="sample">Entrégale al docente su correo y la contraseña temporal; podrá cambiarla en «Mi perfil».</p>
   </form>
   <div class="panel"><h2>Docentes (${U.admin.length})</h2>
    <p style="margin:0">${U.admin.filter(vig).length} con licencia vigente · ${U.admin.reduce((s, d) => s + d.comunicados30, 0)} comunicados en los últimos 30 días.</p>
-   <div class="scroll"><table class="stack"><thead><tr><th>Docente</th><th>Estado</th><th>Licencia hasta</th><th>Activo</th><th>Calificaciones</th><th>Estudiantes</th><th>Comunicados 30 días</th><th></th></tr></thead><tbody>
+   <div class="scroll"><table class="stack"><thead><tr><th>Docente</th><th>Estado</th><th>Licencia hasta</th><th>Activo</th><th>Plan</th><th>Estudiantes</th><th>Comunicados 30 días</th><th></th></tr></thead><tbody>
    ${U.admin.map(d => `<tr data-doc="${d.id}"><td><b>${esc(d.nombre || '(sin nombre)')}</b><br><small>${esc(d.email)}${d.rol === 'admin' ? ' · admin' : ''}</small></td>
     <td><span class="estado ${vig(d) ? 'si' : 'no'}">${vig(d) ? 'Vigente' : 'Inactiva'}</span></td>
     <td><input type="date" data-adm="licencia_hasta" value="${esc(d.licencia_hasta || '')}" aria-label="Licencia hasta"></td>
     <td><input type="checkbox" data-adm="activo" ${d.activo ? 'checked' : ''} aria-label="Activo"></td>
-    <td>${d.rol === 'admin' ? '<small>incluido</small>' : `<input type="checkbox" data-adm="mod_calificaciones" ${(d.modulos || []).includes('calificaciones') ? 'checked' : ''} aria-label="Módulo de Calificaciones">`}</td>
+    <td>${d.rol === 'admin' ? '<small>todo incluido</small>' : `<select data-adm="plan" aria-label="Plan"><option value="basico" ${d.plan !== 'pro' ? 'selected' : ''}>Básico</option><option value="pro" ${d.plan === 'pro' ? 'selected' : ''}>Pro</option></select>`}</td>
     <td class="n">${d.estudiantes}</td><td class="n">${d.comunicados30}</td>
     <td><button class="sm" data-clave="${d.id}">Nueva contraseña</button></td></tr>`).join('')}
    </tbody></table></div>
@@ -627,22 +633,25 @@ function programarAlerta(estId, a, t) {
   }, 2500);
 }
 
+const PRO_ITEMS = ['Calificaciones por trimestre, con evaluación formativa y sumativa', 'Plantilla de notas en Excel para descargar y subir', 'Estudiantes en riesgo y aviso de bajo rendimiento al representante (correo y WhatsApp)', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas', 'Crear tus propios tipos de comunicado', 'Más correos por día'];
 const MOD_INFO = {
-  calificaciones: { titulo: 'Módulo de Calificaciones', items: ['Registro de notas por trimestre, con evaluación formativa y sumativa', 'Plantilla de notas en Excel para descargar y subir', 'Estudiantes en riesgo y aviso automático de bajo rendimiento al representante', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas'] },
+  calificaciones: { titulo: 'Calificaciones es parte del Plan Pro' },
+  tipos: { titulo: 'Crear nuevos tipos de comunicado es parte del Plan Pro' },
 };
 function vBloqueado(m) {
   const info = MOD_INFO[m], p = D.perfil, c = CONTACTO;
-  const texto = `Hola${c?.nombre ? ' ' + c.nombre : ''}, soy ${p.nombre || p.email} (${p.email}). Quiero activar el ${info.titulo} en ZauLink.`;
+  const texto = `Hola${c?.nombre ? ' ' + c.nombre : ''}, soy ${p.nombre || p.email} (${p.email}). Quiero pasar al Plan Pro de ZauLink.`;
   const tel = c?.telefono ? telefono(c.telefono) : '';
   app.innerHTML = `<div class="bloqueo">
+   ${U.volverPl ? '<button class="sm" data-volverpl="1" style="justify-self:start">← Volver</button>' : ''}
    <div class="candado-grande">${CANDADO}</div>
    <h2>${esc(info.titulo)}</h2>
-   <p>Este módulo no está incluido en tu plan actual. Al activarlo podrás usar:</p>
-   <ul>${info.items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-   <p>Para activarlo, comunícate con ${esc(c?.nombre || 'tu proveedor de ZauLink')}:</p>
+   <p>Tu plan actual es <b>${esc(NOMBRE_PLAN[p.plan] || 'Básico')}</b>. Con el <b>Plan Pro</b> tienes:</p>
+   <ul>${PRO_ITEMS.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+   <p>Para pasar al Plan Pro, comunícate con ${esc(c?.nombre || 'tu proveedor de ZauLink')}:</p>
    <div class="acciones">
     ${tel ? `<a class="btn wa" href="https://wa.me/${tel}?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">Pedir por WhatsApp</a>` : ''}
-    ${c?.correo ? `<a class="btn" href="mailto:${esc(c.correo)}?subject=${encodeURIComponent('Activar ' + info.titulo)}&body=${encodeURIComponent(texto)}">Pedir por correo</a>` : ''}
+    ${c?.correo ? `<a class="btn" href="mailto:${esc(c.correo)}?subject=${encodeURIComponent('Pasar al Plan Pro de ZauLink')}&body=${encodeURIComponent(texto)}">Pedir por correo</a>` : ''}
    </div>
    ${c?.correo ? `<p class="sample">Correo: ${esc(c.correo)}${tel ? ' · WhatsApp: +' + esc(tel) : ''}</p>` : ''}
   </div>`;
@@ -1135,6 +1144,9 @@ document.addEventListener('click', async ev => {
 
   // Plantillas
   if (d.ted) { U.tipoEd = d.ted; vPlantillas(); return; }
+  if (b.id === 't-nuevo' && !modulo('tipos')) { U.volverPl = true; vBloqueado('tipos'); scrollTo(0, 0); return; }
+  if (d.verpro) { U.volverPl = false; vBloqueado('calificaciones'); $('app').querySelector('h2').textContent = 'Plan Pro'; scrollTo(0, 0); return; }
+  if (d.volverpl) { U.volverPl = false; vPlantillas(); return; }
   if (b.id === 't-nuevo') {
     const t = await q(sb.from('tipos_comunicado').insert({ nombre: 'Nuevo comunicado', asunto: 'Comunicado - {estudiante} ({curso})', cuerpo: 'Estimado/a {representante}:\n\nReciba un cordial saludo.\n\n\n\nAtentamente,\n{firma}', campos: [], orden: D.tipos.length + 1 }).select().single());
     D.tipos.push(t); U.tipoEd = t.id; vPlantillas(); $('t-nombre').select(); return;
@@ -1229,7 +1241,7 @@ document.addEventListener('submit', async ev => {
       const { error } = await sb.auth.updateUser({ password: c }); toast(error ? errorTxt(error) : 'Contraseña cambiada'); $('pf-clave').value = '';
     }
     if (f.id === 'f-docente') {
-      await api('/api/admin', { accion: 'crear', modulos: $('a-mod-cal').checked ? ['calificaciones'] : [], nombre: $('a-nombre').value.trim(), email: $('a-email').value.trim(), password: $('a-clave').value, licencia_hasta: $('a-hasta').value, plan: $('a-plan').value.trim() });
+      await api('/api/admin', { accion: 'crear', nombre: $('a-nombre').value.trim(), email: $('a-email').value.trim(), password: $('a-clave').value, licencia_hasta: $('a-hasta').value, plan: $('a-plan').value.trim() });
       U.claveNueva = { email: $('a-email').value.trim(), clave: $('a-clave').value }; U.admin = null; toast('Docente creado'); await vAdmin();
     }
   } catch (e) { if (e?.message && !e.code) toast(errorTxt(e)); }
@@ -1286,7 +1298,7 @@ document.addEventListener('change', async ev => {
     const did = el.closest('tr').dataset.doc, doc = U.admin.find(x => x.id === did);
     let campo = el.dataset.adm, val = el.type === 'checkbox' ? el.checked : (el.value || null);
     if (campo.startsWith('mod_')) { const m = campo.slice(4); val = [...new Set([...(doc.modulos || []).filter(x => x !== m), ...(el.checked ? [m] : [])])]; campo = 'modulos'; }
-    try { await api('/api/admin', { accion: 'actualizar', id: did, [campo]: val }); Object.assign(doc, { [campo]: val }); toast(campo === 'modulos' ? (el.checked ? 'Módulo activado' : 'Módulo desactivado') : 'Guardado'); vAdmin(); } catch (e) { toast(e.message); }
+    try { await api('/api/admin', { accion: 'actualizar', id: did, [campo]: val }); Object.assign(doc, { [campo]: val }); toast(campo === 'plan' ? 'Plan cambiado a ' + (NOMBRE_PLAN[val] || val) : 'Guardado'); vAdmin(); } catch (e) { toast(e.message); }
   }
 });
 

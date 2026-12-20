@@ -33,12 +33,15 @@ export default async function handler(req, res) {
     if (rep && rep.length) return responder(res, 200, { ok: true, repetido: true, destino });
 
     // Límite diario por docente (protege tu cuota de correos)
-    const limite = parseInt(env('LIMITE_DIARIO', '80'), 10) || 80;
+    const esPro = perfil.rol === 'admin' || perfil.plan === 'pro';
+    const limite = esPro ? (parseInt(env('LIMITE_DIARIO', '80'), 10) || 80) : (parseInt(env('LIMITE_BASICO', '25'), 10) || 25);
     const inicioDia = new Date(); inicioDia.setUTCHours(5, 0, 0, 0); // medianoche en Ecuador (UTC-5)
     if (inicioDia > new Date()) inicioDia.setUTCDate(inicioDia.getUTCDate() - 1);
     const { count: hoy } = await admin.from('comunicados').select('id', { count: 'exact', head: true })
       .eq('docente_id', user.id).eq('canal', 'correo').gte('creado', inicioDia.toISOString());
-    if ((hoy || 0) >= limite) return responder(res, 429, { error: `Llegaste al límite de ${limite} correos por día. Puedes seguir usando WhatsApp.` });
+    if ((hoy || 0) >= limite) return responder(res, 429, { error: esPro
+      ? `Llegaste al límite de ${limite} correos de hoy. Puedes seguir usando WhatsApp.`
+      : `Llegaste al límite de ${limite} correos de hoy de tu plan Básico. Puedes seguir por WhatsApp o pasar al plan Pro.` });
 
     const remitente = env('CORREO_REMITENTE', 'avisos@zaulink.com');
     const nombre = (perfil.nombre || 'Docente').replace(/[<>"\r\n]/g, '').slice(0, 80);
@@ -67,7 +70,7 @@ export default async function handler(req, res) {
       asunto, cuerpo, canal: 'correo', destino, estado: 'enviado',
     });
 
-    responder(res, 200, { ok: true, destino });
+    responder(res, 200, { ok: true, destino, usados: (hoy || 0) + 1, limite });
   } catch (err) {
     console.error(err);
     responder(res, err.status || 500, { error: err.message || 'Error del servidor' });
