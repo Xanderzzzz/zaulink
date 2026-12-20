@@ -1,6 +1,17 @@
 // Envía un comunicado por correo desde el servidor (Resend) y lo registra.
 import { adminClient, env, responder, leerCuerpo, usuarioActual, licenciaVigente, correoValido } from './_lib.js';
 
+// Convierte el texto del comunicado en un correo HTML sencillo y limpio (sin enlaces ni imágenes)
+const escHtml = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function htmlCorreo(cuerpo, pie) {
+  const parrafos = String(cuerpo).split(/\n{2,}/).map(p => `<p style="margin:0 0 14px">${escHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f4f4f4"><div style="max-width:620px;margin:0 auto;padding:24px 16px">
+<div style="background:#ffffff;border-radius:10px;padding:28px 24px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1a1a1a">${parrafos}</div>
+<p style="font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#777;margin:14px 4px 0">${escHtml(pie)}</p>
+</div></body></html>`;
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return responder(res, 405, { error: 'Método no permitido' });
   try {
@@ -45,11 +56,13 @@ export default async function handler(req, res) {
 
     const remitente = env('CORREO_REMITENTE', 'avisos@zaulink.com');
     const nombre = (perfil.nombre || 'Docente').replace(/[<>"\r\n]/g, '').slice(0, 80);
+    const pie = `Mensaje enviado por ${nombre}${perfil.institucion ? ' · ' + perfil.institucion.replace(/[\r\n]/g, ' ') : ''}. Para responder, use la opción «Responder» de su correo.`;
     const envio = {
       from: `${nombre} <${remitente}>`,
       to: [destino],
       subject: asunto,
-      text: cuerpo + `\n\n--\nPara responder, use la opción «Responder» de su correo.`,
+      text: cuerpo + `\n\n--\n${pie}`,
+      html: htmlCorreo(cuerpo, pie),   // versión con formato además del texto: mejora la entrega
     };
     if (correoValido(perfil.correo_respuesta)) envio.reply_to = perfil.correo_respuesta.trim();
 
