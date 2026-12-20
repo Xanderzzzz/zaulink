@@ -246,3 +246,11 @@ table.marcadores code{font-size:12px;white-space:nowrap}
 .app-android details summary{cursor:pointer;font-weight:600;color:var(--mute)}
 .app-android details[open]{display:grid;gap:6px}
 .app-android .btn{justify-self:start}
+.cpp{display:grid;gap:16px}
+.cpp h3{font-size:17px;margin-top:6px}
+.cpp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.cpp-chks{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px 14px}
+.cpp label.chk{display:flex;gap:8px;align-items:flex-start;font-weight:500;font-size:15px}
+.cpp label.chk input{margin-top:4px;flex:none}
+#cpp-vista .word-vista{overflow-x:auto}
+@media print{#cpp-vista .docx-wrapper{background:none!important;padding:0!important}#cpp-vista section.docx{box-shadow:none!important;margin:0!important}#cpp-vista .word-vista{overflow:visible}}

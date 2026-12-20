@@ -159,7 +159,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 32;
+const VERSION = 33;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -556,6 +556,7 @@ function casillasCampos(t, marcados) {
 }
 function vPlantillas() {
   if (U.plTab === 'informe') return vFormatoInforme();
+  if (U.plTab === 'cpp') return vCPP();
   const t = tipo(U.tipoEd);
   app.innerHTML = avisoLicencia() + plSelector() + `<div class="two">
   <div class="panel side"><h2>Tipos de comunicado</h2>
@@ -800,6 +801,161 @@ function vBloqueado(m) {
     ${c?.correo ? `<a class="btn" href="mailto:${esc(c.correo)}?subject=${encodeURIComponent('Pasar al Plan Pro de ZauLink')}&body=${encodeURIComponent(texto)}">Pedir por correo</a>` : ''}
    </div>
    ${c?.correo ? `<p class="sample">Correo: ${esc(c.correo)}${tel ? ' · WhatsApp: +' + esc(tel) : ''}</p>` : ''}`}
+  </div>`;
+}
+
+// ---------- FORMATO PROPIO (PRUEBA): U.E. CONSEJO PROVINCIAL DE PICHINCHA ----------
+// Hoja de reporte del docente de asignatura al docente tutor. Se ve en Plantillas solo para
+// administradores y docentes cuya institución (Mi perfil) dice «Consejo Provincial».
+const CPP_ARCHIVO = '/formatos/cpp-reporte-tutor.docx';
+const verCPP = () => esAdmin() || /consejo\s+provincial/i.test(D.perfil?.institucion || '');
+const CPP_MOTIVOS = [['m_tareas', 'Incumplimiento de tareas'], ['m_rendimiento', 'Bajo rendimiento'], ['m_disciplina', 'Situación disciplinaria'],
+  ['m_inasistencia', 'Inasistencia a clases'], ['m_abandono', 'Abandono de la clase'], ['m_refuerzo', 'Inasistencia y/o incumplimiento de refuerzo académico']];
+const CPP_ACCIONES = ['Diálogo con el estudiante', 'Llamado de atención verbal', 'Cambio de puesto en el aula', 'Registro en el anecdotario', 'Refuerzo académico en clase', 'Citación al representante'];
+const CPP_CLAVE = { tareas: 'm_tareas', actividades: 'm_tareas', rendimiento: 'm_rendimiento', alerta_notas: 'm_rendimiento', faltas: 'm_inasistencia', indisciplina: 'm_disciplina', celular: 'm_disciplina', conducta: 'm_disciplina' };
+const lsGet = (k, def = '') => { try { return localStorage.getItem('zl_' + k) ?? def; } catch { return def; } };
+const lsSet = (k, v) => { try { localStorage.setItem('zl_' + k, v); } catch {} };
+const anioLectivo = (d = new Date()) => { const y = d.getFullYear(); return d.getMonth() >= 8 ? `${y}-${y + 1}` : `${y - 1}-${y}`; };
+const partirCurso = n => { const m = String(n || '').trim().match(/^(.*?)[\s\-"“]+"?([A-Za-z]{1,2})"?”?$/); return m && m[1] ? [m[1].trim(), m[2].toUpperCase()] : [String(n || ''), '']; };
+const dmy = s => { const d = new Date(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
+const claveDe = h => tipo(h.tipo_id)?.clave || (/rendimiento/i.test(h.tipo_nombre || '') ? 'alerta_notas' : '');
+
+function cppEstado() {
+  if (!U.cpp) U.cpp = { curso: null, est: '', asig: '', fecha: iso(new Date()), jornada: lsGet('jornada', 'VESPERTINA'), motivos: {}, acciones: {}, informe: '', accTxt: '', anexos: '' };
+  const s = U.cpp;
+  if (!curso(s.curso)) s.curso = U.cursoId && curso(U.cursoId) ? U.cursoId : D.cursos[0]?.id || null;
+  if (!s.asig || !asignatura(s.asig)) s.asig = D.asignaturas.find(a => a.nombre === U.asig)?.id || D.asignaturas[0]?.id || '';
+  if (s.cursoDe !== s.curso) { const [c, p] = partirCurso(curso(s.curso)?.nombre); s.cursoTxt = c; s.paralelo = p; s.tutor = lsGet('tutor_' + s.curso); s.cursoDe = s.curso; }
+  return s;
+}
+
+// Promedio más reciente de la asignatura (si el docente usa Calificaciones)
+function cppNota(e, asigId) {
+  if (!modulo('calificaciones') || !D.notas[e.curso_id]) return null;
+  for (const t of [3, 2, 1]) { const r = promTri(e.curso_id, asigId, t, e.id); if (r) return { t, p: r.p }; }
+  return null;
+}
+
+// Llena motivos, informe, acciones y anexos con lo que ZauLink ya sabe del estudiante
+async function cppAutollenar() {
+  const s = U.cpp, e = estudiante(s.est); if (!e) return;
+  if (modulo('calificaciones')) { try { await cargarNotas(e.curso_id); } catch {} }
+  const a = asignatura(s.asig)?.nombre || 'la asignatura', umbral = Number(D.perfil.umbral ?? 7);
+  const coms = D.coms.filter(h => h.estudiante_id === e.id).slice().sort((x, y) => new Date(x.creado) - new Date(y.creado));
+  const nota = cppNota(e, s.asig), bajo = nota && nota.p < umbral;
+  s.motivos = {};
+  coms.forEach(h => { const m = CPP_CLAVE[claveDe(h)]; if (m) s.motivos[m] = true; });
+  if (bajo) s.motivos.m_rendimiento = true;
+  const porMotivo = m => coms.filter(h => CPP_CLAVE[claveDe(h)] === m);
+  const fechas = l => [...new Set(l.map(h => dmy(h.creado)))].join(', ');
+  const nombre = e.nombre;
+  const frases = [];
+  const T = {
+    m_tareas: () => { const l = porMotivo('m_tareas'); return `Incumplimiento de tareas y actividades.` + (l.length ? ` Se ha comunicado esta situación al representante en ${l.length} ocasión(es) (${fechas(l)}).` : ''); },
+    m_rendimiento: () => nota ? `Bajo rendimiento académico: promedio de ${nota.p.toFixed(2)}/10 en el ${nota.t}.º trimestre, inferior al mínimo requerido (${umbral.toFixed(2)}).` : 'Bajo rendimiento académico.',
+    m_disciplina: () => { const l = porMotivo('m_disciplina'); const cuenta = {}; l.forEach(h => { const n = (tipo(h.tipo_id)?.nombre || h.tipo_nombre || '').toLowerCase(); cuenta[n] = (cuenta[n] || 0) + 1; });
+      const det = Object.entries(cuenta).map(([n, c]) => `${n} (${c})`).join(', '); return `Situaciones disciplinarias reiteradas durante la clase${det ? ': ' + det : ''}.`; },
+    m_inasistencia: () => { const l = porMotivo('m_inasistencia'); return `Inasistencias injustificadas a clases` + (l.length ? `, notificadas al representante el ${fechas(l)}.` : '.'); },
+    m_abandono: () => 'Abandono del aula durante la clase sin autorización del docente.',
+    m_refuerzo: () => 'Inasistencia o incumplimiento de las actividades de refuerzo académico.',
+  };
+  CPP_MOTIVOS.forEach(([m]) => { if (s.motivos[m]) frases.push(T[m]()); });
+  const intro = `El/la estudiante ${nombre}, de ${[s.cursoTxt, s.paralelo].filter(Boolean).join(' ')}, presenta las siguientes dificultades en ${a}:`;
+  s.informe = frases.length ? intro + '\n' + frases.map(f => '• ' + f).join('\n') : `El/la estudiante ${nombre} presenta dificultades en ${a}.`;
+  // Acciones: las marcadas + los comunicados registrados en ZauLink
+  s.acciones = {};
+  if (coms.some(h => (tipo(h.tipo_id)?.campos || []).includes('fecha_reunion'))) s.acciones['Citación al representante'] = true;
+  s.accTxt = cppTextoAcciones(e, coms);
+  const anx = [];
+  if (coms.length) anx.push(`Copia de los comunicados enviados al representante (${fechas(coms)}).`);
+  if (nota) anx.push(`Registro de calificaciones de ${a} del ${nota.t}.º trimestre.`);
+  if (s.motivos.m_inasistencia) anx.push('Registro de asistencia.');
+  if (s.motivos.m_disciplina) anx.push('Registro anecdótico.');
+  s.anexos = anx.map((x, i) => `${i + 1}. ${x}`).join('\n');
+}
+function cppTextoAcciones(e, coms) {
+  const s = U.cpp, l = CPP_ACCIONES.filter(x => s.acciones[x]).map(x => `• ${x}.`);
+  const vistos = new Map();
+  coms.forEach(h => { const k = dmy(h.creado) + '|' + (tipo(h.tipo_id)?.nombre || h.tipo_nombre || 'Comunicado'); const c = h.canal === 'whatsapp' ? 'WhatsApp' : 'correo';
+    vistos.set(k, [...new Set([...(vistos.get(k) || []), c])]); });
+  vistos.forEach((canales, k) => { const [f, n] = k.split('|'); l.push(`• ${f}: comunicado al representante${e.representante ? ' (' + e.representante + ')' : ''} por ${canales.join(' y ')}: «${n}».`); });
+  return l.join('\n');
+}
+
+function cppDatos() {
+  const s = U.cpp, e = estudiante(s.est), [y, m, d] = s.fecha.split('-').map(Number);
+  const x = {}; CPP_MOTIVOS.forEach(([k]) => x[k] = s.motivos[k] ? 'X' : '');
+  return { anio_lectivo: anioLectivo(), estudiante: e?.nombre || '', edad: s.edad || '', curso: s.cursoTxt || '', paralelo: s.paralelo || '', jornada: s.jornada || '',
+    docente: D.perfil.nombre || '', asignatura: asignatura(s.asig)?.nombre || '', fecha: `${d} de ${MESES[m - 1]} de ${y}`, tutor: s.tutor || '',
+    informe: s.informe, acciones: s.accTxt, anexos: s.anexos, ...x };
+}
+let cppPlantilla = null;
+async function cppWord() {
+  if (!U.cpp.est) throw new Error('Elige un estudiante.');
+  await cargarWordLibs();
+  if (!cppPlantilla) { const r = await fetch(CPP_ARCHIVO, { cache: 'no-cache' }); if (!r.ok) throw new Error('No se pudo cargar el formato. Revisa tu internet.'); cppPlantilla = bytesAb64(await r.arrayBuffer()); }
+  return rellenarWord(cppPlantilla, cppDatos());
+}
+async function cppVista(imprimir) {
+  const box = $('cpp-vista'); box.innerHTML = '<p class="sample">Preparando el documento…</p>';
+  try {
+    const b64 = await cppWord(); await cargarWordLibs(true);
+    box.innerHTML = '<div id="cpp-doc" class="word-vista"></div>';
+    await window.docx.renderAsync(new Blob([b64aBytes(b64)], { type: MIME_DOCX }), $('cpp-doc'), null, { inWrapper: true, breakPages: true, ignoreLastRenderedPageBreak: true });
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (imprimir) {
+      // La hoja ya trae sus márgenes de Word: se imprime sin los márgenes del navegador
+      let st = $('cpp-print'); if (!st) { st = document.createElement('style'); st.id = 'cpp-print'; st.textContent = '@page{size:A4;margin:0}'; document.head.appendChild(st); }
+      addEventListener('afterprint', () => $('cpp-print')?.remove(), { once: true });
+      setTimeout(() => { if (window.ZauLinkApp?.imprimir) window.ZauLinkApp.imprimir(); else window.print(); }, 400);
+      setTimeout(() => $('cpp-print')?.remove(), 60000);
+    }
+  } catch (e) { box.innerHTML = `<p class="nota">${esc(e.message)}</p>`; }
+}
+
+function vCPP() {
+  if (!verCPP()) { U.plTab = 'comunicados'; return vPlantillas(); }
+  const s = cppEstado(), c = curso(s.curso);
+  if (!c) { app.innerHTML = avisoLicencia() + plSelector() + '<div class="panel"><p>Primero crea un curso con estudiantes en <b>Cursos y estudiantes</b>.</p></div>'; return; }
+  const ests = D.estudiantes.filter(e => e.curso_id === c.id);
+  if (s.est && !ests.some(e => e.id === s.est)) s.est = '';
+  const e = estudiante(s.est);
+  const chk = (grupo, k, txt) => `<label class="chk"><input type="checkbox" data-cpp${grupo}="${esc(k)}" ${(grupo === 'm' ? s.motivos : s.acciones)[k] ? 'checked' : ''}> ${esc(txt)}</label>`;
+  app.innerHTML = avisoLicencia() + plSelector() + `<div class="cpp">
+  <div class="panel noprint">
+   <h2>Hoja de reporte al docente tutor</h2>
+   <p class="sample">Formato de la U.E. Consejo Provincial de Pichincha. Elige el estudiante: ZauLink llena los datos y propone el informe, las acciones y los anexos con lo que ya registraste. Revisa y corrige lo que haga falta.</p>
+   <div class="cursos">${D.cursos.map(x => `<button data-cppcurso="${x.id}" aria-pressed="${x.id === c.id}">${esc(x.nombre)}</button>`).join('')}</div>
+   <div class="cpp-grid">
+    <label>Estudiante<select id="cpp-est"><option value="">Elige un estudiante</option>${ests.map(x => `<option value="${x.id}" ${x.id === s.est ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
+    <label>Asignatura<select id="cpp-asig">${D.asignaturas.map(a => `<option value="${a.id}" ${a.id === s.asig ? 'selected' : ''}>${esc(a.nombre)}</option>`).join('')}</select></label>
+    <label>Edad<input id="cpp-edad" inputmode="numeric" maxlength="3" value="${esc(s.edad || '')}" placeholder="Ej.: 13"></label>
+    <label>Fecha de reporte<input id="cpp-fecha" type="date" value="${esc(s.fecha)}"></label>
+    <label>Año/Curso<input id="cpp-cursotxt" value="${esc(s.cursoTxt)}"></label>
+    <label>Paralelo<input id="cpp-paralelo" value="${esc(s.paralelo)}"></label>
+    <label>Jornada<select id="cpp-jornada">${['MATUTINA', 'VESPERTINA', 'NOCTURNA'].map(j => `<option ${j === s.jornada ? 'selected' : ''}>${j}</option>`).join('')}</select></label>
+    <label>Docente tutor (se recuerda para este curso)<input id="cpp-tutor" value="${esc(s.tutor || '')}" placeholder="Nombre del tutor del curso"></label>
+   </div>
+   <p class="sample" style="margin:0"><b>Docente que reporta:</b> ${esc(D.perfil.nombre || '(pon tu nombre en Mi perfil)')} · <b>Año lectivo:</b> ${anioLectivo()}</p>
+  </div>
+  ${e ? `<div class="panel noprint">
+   <h3>2. Motivo de remisión</h3>
+   <div class="cpp-chks">${CPP_MOTIVOS.map(([k, t]) => chk('m', k, t)).join('')}</div>
+   <h3>3. Informe de la dificultad presentada</h3>
+   <textarea id="cpp-informe" rows="5">${esc(s.informe)}</textarea>
+   <h3>4. Acciones realizadas por el docente</h3>
+   <div class="cpp-chks">${CPP_ACCIONES.map(x => chk('a', x, x)).join('')}</div>
+   <textarea id="cpp-acc" rows="5">${esc(s.accTxt)}</textarea>
+   <h3>5. Anexos</h3>
+   <textarea id="cpp-anexos" rows="3">${esc(s.anexos)}</textarea>
+   <div class="acciones">
+    <button class="pri" id="cpp-word">Descargar Word</button>
+    <button id="cpp-imprimir">Imprimir o guardar PDF</button>
+    <button id="cpp-ver">Vista previa</button>
+    <button id="cpp-auto" class="sm">Volver a generar los textos</button>
+   </div>
+  </div>` : ''}
+  <div id="cpp-vista"></div>
   </div>`;
 }
 
@@ -1169,7 +1325,7 @@ function vFormatoInforme() {
   if (usaWord()) vistaWord();
 }
 function refrescarVista() { const v = $('fmt-vista'); if (!v || !U.fmt) return; if (usaWord()) { clearTimeout(U.tWord); U.tWord = setTimeout(vistaWord, 600); return; } v.innerHTML = htmlInforme(datosEjemplo(), U.fmt); }
-const plSelector = () => `<div class="cursos noprint" style="margin-bottom:14px"><button data-pltab="comunicados" aria-pressed="${U.plTab !== 'informe'}">Comunicados</button><button data-pltab="informe" aria-pressed="${U.plTab === 'informe'}">Formato del informe${modulo('calificaciones') ? '' : ' ' + CANDADO}</button></div>`;
+const plSelector = () => `<div class="cursos noprint" style="margin-bottom:14px"><button data-pltab="comunicados" aria-pressed="${U.plTab !== 'informe' && U.plTab !== 'cpp'}">Comunicados</button><button data-pltab="informe" aria-pressed="${U.plTab === 'informe'}">Formato del informe${modulo('calificaciones') ? '' : ' ' + CANDADO}</button>${verCPP() ? `<button data-pltab="cpp" aria-pressed="${U.plTab === 'cpp'}">U.E. Consejo Provincial</button>` : ''}</div>`;
 
 // Reduce el logo para que pese poco (se guarda junto al formato)
 function leerLogo(file) {
@@ -1368,6 +1524,14 @@ document.addEventListener('click', async ev => {
 
   // Formato del informe
   if (d.pltab) { U.plTab = d.pltab; vPlantillas(); scrollTo(0, 0); return; }
+  if (d.cppcurso) { U.cpp.curso = d.cppcurso; U.cpp.est = ''; vCPP(); return; }
+  if (b.id === 'cpp-auto') { await cppAutollenar(); vCPP(); toast('Textos generados de nuevo'); return; }
+  if (b.id === 'cpp-ver') { cppVista(false); return; }
+  if (b.id === 'cpp-imprimir') { cppVista(true); return; }
+  if (b.id === 'cpp-word') {
+    try { const e = estudiante(U.cpp.est); await descargarB64(limpiaNombreArchivo('Reporte al tutor ' + e.nombre) + '.docx', await cppWord(), MIME_DOCX); } catch (e) { toast(e.message || 'No se pudo generar el Word'); }
+    return;
+  }
   if (d.plinforme) { U.tab = 'plantillas'; U.plTab = 'informe'; render(); scrollTo(0, 0); return; }
   if (U.fmt && (d.quitarlogo || d.agregaresc || d.quitaresc || d.agregarfir || d.quitarfir || d.varinf || b.id === 'fmt-base')) {
     const F = U.fmt;
@@ -1543,6 +1707,17 @@ document.addEventListener('change', async ev => {
   const el = ev.target, id = el.id;
   if (id === 'p-est') { U.estId = el.value || null; U.ultimo = null; U.ver = null; vPanel(); return; }
   if (id === 'p-asig') { U.asig = el.value; vPanel(); return; }
+  if (id === 'cpp-est') { U.cpp.est = el.value; U.cpp.edad = el.value ? lsGet('edad_' + el.value) : ''; if (el.value) await cppAutollenar(); vCPP(); return; }
+  if (id === 'cpp-asig') { U.cpp.asig = el.value; if (U.cpp.est) await cppAutollenar(); vCPP(); return; }
+  if (id === 'cpp-jornada') { U.cpp.jornada = el.value; lsSet('jornada', el.value); return; }
+  if (id === 'cpp-fecha') { U.cpp.fecha = el.value || iso(new Date()); return; }
+  if (el.dataset.cppm) { U.cpp.motivos[el.dataset.cppm] = el.checked; return; }
+  if (el.dataset.cppa) {
+    const k = el.dataset.cppa, linea = `• ${k}.`; U.cpp.acciones[k] = el.checked;
+    const lineas = U.cpp.accTxt ? U.cpp.accTxt.split('\n') : [];
+    U.cpp.accTxt = el.checked ? (lineas.includes(linea) ? lineas : [linea, ...lineas]).join('\n') : lineas.filter(x => x !== linea).join('\n');
+    if ($('cpp-acc')) $('cpp-acc').value = U.cpp.accTxt; return;
+  }
   if (el.dataset.k && el.dataset.t) { exDe(el.dataset.t)[el.dataset.k] = el.value; vPanel(); return; }
   if (id === 'res-curso') { U.resCurso = el.value; vResumen(); return; }
   if (id === 'n-asig') { U.nAsig = el.value; vNotas(); return; }
@@ -1610,6 +1785,11 @@ document.addEventListener('keydown', ev => {
 });
 document.addEventListener('input', ev => {
   const el = ev.target, dd = el.dataset || {};
+  if (el.id?.startsWith('cpp-') && U.cpp) {
+    const k = { 'cpp-edad': 'edad', 'cpp-cursotxt': 'cursoTxt', 'cpp-paralelo': 'paralelo', 'cpp-tutor': 'tutor', 'cpp-informe': 'informe', 'cpp-acc': 'accTxt', 'cpp-anexos': 'anexos' }[el.id];
+    if (k) { U.cpp[k] = el.value; if (k === 'tutor') lsSet('tutor_' + U.cpp.curso, el.value); if (k === 'edad' && U.cpp.est) lsSet('edad_' + U.cpp.est, el.value); }
+    return;
+  }
   if ((el.id === 't-cuerpo' || el.id === 't-asunto') && $('t-campos')) {
     const marcados = [...app.querySelectorAll('[data-campo]')].filter(x => x.checked && !x.disabled).map(x => x.dataset.campo);
     $('t-campos').innerHTML = casillasCampos({ asunto: $('t-asunto').value, cuerpo: $('t-cuerpo').value }, marcados);
