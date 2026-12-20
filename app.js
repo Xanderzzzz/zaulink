@@ -159,7 +159,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 36;
+const VERSION = 37;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -216,6 +216,7 @@ async function cargarTodo() {
       sb.from('plantillas_word').select('id,nombre,activa,creado').limit(1).then(r => r.data?.[0] || null, () => null),
     ]);
     Object.assign(D, { perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word, notas: {} });
+    await cargarConvs();
     U.cursoId = curso(U.cursoId) ? U.cursoId : cursos[0]?.id || null;
     U.curEd = curso(U.curEd) ? U.curEd : cursos[0]?.id || null;
     U.resCurso = curso(U.resCurso) ? U.resCurso : cursos[0]?.id || null;
@@ -311,6 +312,8 @@ function fila(t, e) {
     <button class="pri" data-send="${t.id}" ${ok && M.correo && !enviando ? '' : 'disabled'}>${enviando ? 'Enviando…' : 'Enviar correo'}</button>
     <a class="btn wa" data-wa="${t.id}" href="${esc(ok && M.wa || '#')}" target="_blank" rel="noopener" aria-disabled="${!(ok && M.wa)}">WhatsApp</a>
     <button class="sm" data-ver="${t.id}">${U.ver === t.id ? 'Ocultar mensaje' : 'Ver mensaje'}</button>
+    ${e && verCPP() && esConvocatoria(t) ? (convPendientes().some(c => c.estudiante_id === e.id && c.tipo_id === t.id && c.fecha_reunion === x.fecha_reunion && c.hora_reunion === x.hora_reunion)
+      ? '<span class="sample">🖨 En la lista para imprimir</span>' : `<button class="sm" data-convadd="${t.id}" ${ok ? '' : 'disabled'}>Agregar a impresión</button>`) : ''}
    </div>
    ${hecho ? `<p class="okmsg">✓ ${esc(U.ultimoTxt || 'Listo.')}</p>` : ''}
    ${nota ? `<p class="nota">${esc(nota)}</p>` : ''}
@@ -357,6 +360,7 @@ function vPanel() {
    <label>Estudiante<select id="p-est"><option value="">Elige un estudiante</option>${estDe(U.cursoId).map(x => { const n = conteo(x.id); return `<option value="${x.id}" ${x.id === U.estId ? 'selected' : ''}>${esc(x.nombre)}${n ? ` · ${n} novedad${n > 1 ? 'es' : ''}` : ''}</option>`; }).join('')}</select></label>
    <label>Asignatura / módulo<select id="p-asig"><option value="">${D.asignaturas.length ? 'Elige la asignatura' : 'Agrega asignaturas en «Cursos y estudiantes»'}</option>${D.asignaturas.map(a => `<option ${a.nombre === U.asig ? 'selected' : ''}>${esc(a.nombre)}</option>`).join('')}</select></label>
    <div class="contacto">${e ? `<span><b>Representante:</b> ${esc(e.representante || 'sin registrar')}</span><span><b>Correo:</b> ${esc(correo || 'sin registrar')}</span><span><b>WhatsApp:</b> ${esc(tel ? '+' + tel : 'sin registrar')}</span>` : '<span>Elige un estudiante para ver los datos de su representante.</span>'}</div>
+   ${verCPP() && convPendientes().length ? `<button class="conv-aviso" data-convir="1">🖨 ${convPendientes().length} convocatoria${convPendientes().length === 1 ? '' : 's'} por imprimir · Ver e imprimir</button>` : ''}
    <p class="sample"><b>Correos de hoy: ${correosHoy()} de ${limiteCorreos()}</b>${esPro() ? '' : ' (plan Básico)'} · WhatsApp sin límite.</p>
    <p class="sample">Toca «Enviar correo» en el comunicado que corresponda; luego, si quieres, «WhatsApp» para enviar el mismo mensaje. Todo queda registrado en el Resumen.</p>
   </div>
@@ -372,6 +376,7 @@ async function enviarCorreo(t) {
     const r = await api('/api/enviar', { estudiante_id: e.id, tipo_id: t.id, asunto: M.asunto, cuerpo: M.cuerpo });
     U.enviados[M.h] = 1;
     if (!r.repetido) D.coms.unshift({ id: 'tmp' + Date.now(), estudiante_id: e.id, curso_id: e.curso_id, tipo_id: t.id, tipo_nombre: t.nombre, canal: 'correo', destino: r.destino, creado: new Date().toISOString() });
+    if (!r.repetido) await agregarConv(t, e, true);
     U.ultimo = t.id; U.ultimoTxt = r.repetido ? 'Ya se había enviado hace poco; no se repitió.' : `Correo enviado a ${r.destino}.` + (M.tel ? ' Toca WhatsApp para enviarlo también por ahí.' : '');
     toast(r.repetido ? 'Ya estaba enviado' : `Enviado · ${t.nombre}: ${conteo(e.id, t.id)} en total`);
   } catch (err) {
@@ -390,6 +395,7 @@ async function registrarWa(t) {
     const fila = await q(sb.from('comunicados').insert({ estudiante_id: e.id, curso_id: e.curso_id, tipo_id: t.id, tipo_nombre: t.nombre, asunto: M.asunto, cuerpo: M.cuerpo, canal: 'whatsapp', destino: '+' + M.tel }).select('id,estudiante_id,curso_id,tipo_id,tipo_nombre,canal,destino,creado').single());
     D.coms.unshift(fila);
     toast(`Registrado · ${t.nombre}: ${conteo(e.id, t.id)} en total`);
+    await agregarConv(t, e, true);
   } catch { delete U.enviados[M.h]; }
   setTimeout(vPanel, 0);
 }
@@ -990,7 +996,95 @@ async function cppVista(imprimir) {
   } catch (e) { box.innerHTML = `<p class="nota">${esc(e.message)}</p>`; }
 }
 
+// ---- Convocatorias en el formato de la U.E. Consejo Provincial (esquelas, 4 por hoja) ----
+const esConvocatoria = t => !!t && camposDe(t).includes('fecha_reunion');
+const motivoConv = t => { const k = t?.clave || '';
+  return ['indisciplina', 'celular', 'conducta'].includes(k) ? 'disciplina' : ['rendimiento', 'alerta_notas', 'tareas', 'actividades'].includes(k) ? 'academico' : 'otros'; };
+const convPendientes = () => (D.convs || []).filter(c => !c.impresa);
+const convSinTabla = e => /convocatorias|schema cache|does not exist/i.test(String(e?.message || e));
+async function cargarConvs() {
+  if (!verCPP()) { D.convs = []; return; }
+  try {
+    const desde = new Date(Date.now() - 60 * 864e5).toISOString();
+    D.convs = await todo(() => sb.from('convocatorias').select('*').or(`impresa.eq.false,creado.gte.${desde}`).order('creado'));
+    D.convErr = false;
+  } catch (e) { D.convs = []; D.convErr = convSinTabla(e); }
+}
+async function agregarConv(t, e, silencio) {
+  if (!verCPP() || !esConvocatoria(t) || !e) return;
+  const x = exDe(t.id);
+  if (!x.fecha_reunion || !x.hora_reunion) { if (!silencio) toast('Elige la fecha y la hora de la reunión'); return; }
+  const ya = convPendientes().find(c => c.estudiante_id === e.id && c.tipo_id === t.id && c.fecha_reunion === x.fecha_reunion && c.hora_reunion === x.hora_reunion);
+  if (ya) { if (!silencio) toast('Ya está en la lista para imprimir'); return; }
+  try {
+    const fila = await q(sb.from('convocatorias').insert({ estudiante_id: e.id, tipo_id: t.id, motivo: motivoConv(t), asignatura: U.asig || '', fecha_reunion: x.fecha_reunion, hora_reunion: x.hora_reunion, emitida: iso(new Date()) }).select('*').single());
+    (D.convs = D.convs || []).push(fila);
+    toast(`Convocatoria agregada para imprimir (${convPendientes().length} en la lista)`);
+  } catch (err) {
+    toast(convSinTabla(err) ? 'Falta activar las convocatorias: ejecuta en Supabase el archivo 08_convocatorias.sql' : errorTxt(err));
+  }
+}
+const diaReunion = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return `${DIAS[new Date(y, m - 1, d).getDay()]} ${d} de ${MESES[m - 1]}`; };
+function esquelaHTML(c) {
+  const e = estudiante(c.estudiante_id), [cur, par] = partirCurso(curso(e?.curso_id)?.nombre), [y, m, d] = (c.emitida || iso(new Date())).split('-').map(Number);
+  const X = k => c.motivo === k ? 'X' : '';
+  return `<div class="esq">
+   <div class="esq-cab"><img src="/formatos/cpp-logo.jpg" alt=""><div>U.E. “CONSEJO PROVINCIAL DE PICHINCHA”<br>“CITA ATENCIÓN A PADRES DE FAMILIA”</div></div>
+   <p>Quito, <u>${d} de ${MESES[m - 1]} de ${y}</u></p>
+   <p class="esq-txt">Estimado/a representante del Sr / Srta: <u>${esc(e?.nombre || '')}</u>, estudiante del curso <u>${esc(cur)}</u> paralelo <u>${esc(par || '—')}</u>, en atención a lo que determina el Art. 13, lit. C de la LOEI <b><i>“Apoyar y hacer seguimiento al aprendizaje de sus representados y atender los llamados y requerimientos de los profesores y autoridades de los planteles”</i></b>, se requiere su presencia en la institución el día: <u>${esc(diaReunion(c.fecha_reunion))}</u> del presente año a las <u>${esc(c.hora_reunion)}</u> para tratar asuntos relacionados con la asignatura de: <u>${esc(c.asignatura || '—')}</u>.</p>
+   <p>Agradecemos su presencia.</p>
+   <div class="esq-pie">
+    <div class="esq-firma"><span class="linea"></span><b>DOCENTE</b><small>${esc(D.perfil.nombre || '')}</small></div>
+    <table class="esq-mot"><tr><td class="x">${X('disciplina')}</td><td>DISCIPLINA</td><td class="x">${X('academico')}</td><td>ACADÉMICO</td></tr><tr><td class="x">${X('otros')}</td><td>OTROS</td><td colspan="2"></td></tr></table>
+   </div>
+  </div>`;
+}
+function hojasConv(lista) {
+  const hojas = []; for (let i = 0; i < lista.length; i += 4) hojas.push(lista.slice(i, i + 4));
+  return hojas.map(h => `<div class="conv-hoja">${h.map(c => `<div class="conv-celda">${esquelaHTML(c)}</div>`).join('')}${'<div class="conv-celda"></div>'.repeat(4 - h.length)}</div>`).join('');
+}
+function ajustarHojas() {
+  const box = $('conv-hojas'); if (!box) return;
+  const z = Math.min(1, (box.clientWidth - 4) / (297 * 96 / 25.4));
+  box.querySelectorAll('.conv-hoja').forEach(h => h.style.zoom = z);
+}
+function vConvocatorias() {
+  U.convSel = U.convSel || {};
+  const pend = convPendientes(), impresas = (D.convs || []).filter(c => c.impresa).slice(-20).reverse();
+  pend.forEach(c => { if (!(c.id in U.convSel)) U.convSel[c.id] = true; });
+  const sel = pend.filter(c => U.convSel[c.id]);
+  const fila = (c, impresa) => { const e = estudiante(c.estudiante_id);
+    return `<li><label class="chk">${impresa ? '' : `<input type="checkbox" data-convsel="${c.id}" ${U.convSel[c.id] ? 'checked' : ''}>`}
+      <span><b>${esc(e?.nombre || '(estudiante eliminado)')}</b> · ${esc(curso(e?.curso_id)?.nombre || '')}<br><small>${esc(tipo(c.tipo_id)?.nombre || 'Convocatoria')} · ${esc(diaReunion(c.fecha_reunion))}, ${esc(c.hora_reunion)}${c.asignatura ? ' · ' + esc(c.asignatura) : ''}</small></span></label>
+      ${impresa ? `<button class="sm" data-convotra="${c.id}">Imprimir otra vez</button>` : `<button class="sm" data-convdel="${c.id}">Quitar</button>`}</li>`; };
+  const cuerpo = D.convErr
+    ? '<div class="panel"><p class="nota">Para usar las convocatorias, ejecuta en Supabase (SQL Editor) el archivo <b>08_convocatorias.sql</b> y vuelve a entrar.</p></div>'
+    : `<div class="panel noprint">
+      <h2>Convocatorias por imprimir</h2>
+      <p class="sample">Cada convocatoria que envías desde <b>Comunicados</b> (por correo o WhatsApp) se agrega aquí sola, con sus datos. Se imprimen 4 por hoja A4 horizontal, listas para recortar.</p>
+      ${pend.length ? `<ul class="conv-lista">${pend.map(c => fila(c)).join('')}</ul>
+       <div class="acciones"><button class="pri" id="conv-imprimir" ${sel.length ? '' : 'disabled'}>Imprimir ${sel.length} convocatoria${sel.length === 1 ? '' : 's'} (${Math.ceil(sel.length / 4) || 0} hoja${Math.ceil(sel.length / 4) === 1 ? '' : 's'})</button></div>
+       ${U.convPreguntar ? `<div class="conv-ok"><b>¿Se imprimieron bien?</b> <button class="sm pri" id="conv-marcar">Sí, quitarlas de la lista</button> <button class="sm" id="conv-nomarcar">No, dejarlas</button></div>` : ''}`
+      : '<p class="vacio">No hay convocatorias pendientes. Envía una convocatoria desde «Comunicados» y aparecerá aquí.</p>'}
+      ${impresas.length ? `<details><summary>Ya impresas (últimas ${impresas.length})</summary><ul class="conv-lista">${impresas.map(c => fila(c, true)).join('')}</ul></details>` : ''}
+     </div>
+     <div id="conv-hojas" class="conv-hojas">${hojasConv(U.convOtra ? [U.convOtra] : sel)}</div>`;
+  app.innerHTML = avisoLicencia() + plSelector() + cppSub() + cuerpo;
+  ajustarHojas();
+}
+const cppSub = () => `<div class="cursos noprint" style="margin-bottom:14px"><button data-cppsub="reporte" aria-pressed="${U.cppSub !== 'conv'}">Hoja de reporte al tutor</button><button data-cppsub="conv" aria-pressed="${U.cppSub === 'conv'}">Convocatorias${convPendientes().length ? ` (${convPendientes().length})` : ''}</button></div>`;
+function imprimirConv() {
+  let st = $('conv-print'); if (!st) { st = document.createElement('style'); st.id = 'conv-print'; st.textContent = '@page{size:A4 landscape;margin:0}'; document.head.appendChild(st); }
+  document.querySelectorAll('.conv-hoja').forEach(h => h.style.zoom = 1);
+  const fin = () => { $('conv-print')?.remove(); ajustarHojas(); };
+  addEventListener('afterprint', fin, { once: true });
+  setTimeout(() => { if (window.ZauLinkApp?.imprimir) window.ZauLinkApp.imprimir(); else window.print(); }, 300);
+  setTimeout(fin, 60000);
+}
+addEventListener('resize', ajustarHojas);
+
 function vCPP() {
+  if (verCPP() && U.cppSub === 'conv') return vConvocatorias();
   if (!verCPP()) { U.plTab = 'comunicados'; return vPlantillas(); }
   const s = cppEstado(), c = curso(s.curso);
   if (!c) { app.innerHTML = avisoLicencia() + plSelector() + '<div class="panel"><p>Primero crea un curso con estudiantes en <b>Cursos y estudiantes</b>.</p></div>'; return; }
@@ -998,7 +1092,7 @@ function vCPP() {
   if (s.est && !ests.some(e => e.id === s.est)) s.est = '';
   const e = estudiante(s.est);
   const chk = (grupo, k, txt) => `<label class="chk"><input type="checkbox" data-cpp${grupo}="${esc(k)}" ${(grupo === 'm' ? s.motivos : s.acciones)[k] ? 'checked' : ''}> ${esc(txt)}</label>`;
-  app.innerHTML = avisoLicencia() + plSelector() + `<div class="cpp">
+  app.innerHTML = avisoLicencia() + plSelector() + cppSub() + `<div class="cpp">
   <div class="panel noprint">
    <h2>Hoja de reporte al docente tutor</h2>
    <p class="sample">Formato de la U.E. Consejo Provincial de Pichincha. Elige el estudiante: ZauLink llena los datos y propone el informe, las acciones y los anexos con lo que ya registraste. Revisa y corrige lo que haga falta.</p>
@@ -1619,6 +1713,18 @@ document.addEventListener('click', async ev => {
 
   // Formato del informe
   if (d.pltab) { U.plTab = d.pltab; vPlantillas(); scrollTo(0, 0); return; }
+  if (d.cppsub) { U.cppSub = d.cppsub; U.convOtra = null; vCPP(); return; }
+  if (d.convir) { U.tab = 'plantillas'; U.plTab = 'cpp'; U.cppSub = 'conv'; U.convOtra = null; render(); scrollTo(0, 0); return; }
+  if (d.convadd) { await agregarConv(tipo(d.convadd), alumno()); vPanel(); return; }
+  if (d.convdel) { try { await q(sb.from('convocatorias').delete().eq('id', d.convdel)); D.convs = D.convs.filter(c => c.id !== d.convdel); } catch (e) { toast(errorTxt(e)); } vConvocatorias(); return; }
+  if (d.convotra) { U.convOtra = D.convs.find(c => c.id === d.convotra); U.convPreguntar = false; vConvocatorias(); imprimirConv(); return; }
+  if (b.id === 'conv-imprimir') { U.convOtra = null; U.convPreguntar = true; vConvocatorias(); imprimirConv(); return; }
+  if (b.id === 'conv-nomarcar') { U.convPreguntar = false; vConvocatorias(); return; }
+  if (b.id === 'conv-marcar') {
+    const ids = convPendientes().filter(c => U.convSel[c.id]).map(c => c.id);
+    try { if (ids.length) await q(sb.from('convocatorias').update({ impresa: true }).in('id', ids)); D.convs.forEach(c => { if (ids.includes(c.id)) c.impresa = true; }); toast('Listo: ' + ids.length + ' marcada(s) como impresas'); } catch (e) { toast(errorTxt(e)); }
+    U.convPreguntar = false; vConvocatorias(); return;
+  }
   if (d.cppaddf) {
     const m = d.cppaddf, f = $('cppf-' + m)?.value, h = $('cpph-' + m)?.value || '';
     if (!f) { toast('Elige la fecha'); return; }
@@ -1823,6 +1929,7 @@ document.addEventListener('change', async ev => {
   }
   if (id === 'cpp-jornada') { U.cpp.jornada = el.value; lsSet('jornada', el.value); return; }
   if (id === 'cpp-fecha') { U.cpp.fecha = el.value || iso(new Date()); return; }
+  if (el.dataset.convsel) { U.convSel[el.dataset.convsel] = el.checked; vConvocatorias(); return; }
   if (el.dataset.cppm) { cppMarcar(el.dataset.cppm, el.checked); vCPP(); return; }
   if (el.dataset.cppa) {
     const k = el.dataset.cppa, linea = `• ${k}.`; U.cpp.acciones[k] = el.checked;
