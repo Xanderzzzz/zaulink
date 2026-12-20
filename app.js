@@ -160,7 +160,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 42;
+const VERSION = 43;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -168,7 +168,11 @@ async function revisarVersion() {
     if (v && v !== VERSION && !document.querySelector('input:focus,textarea:focus')) location.reload();
   } catch {}
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { revisarVersion(); if (sb && sesion) { tokenVigente(false).catch(() => {}); refrescarPerfil(); if (U.correo?.disponible) cargarCorreo().then(() => { if (U.tab === 'perfil' && !document.querySelector('input:focus,textarea:focus')) vPerfil(); }); } } });
+// Al volver a la app (o a la pestaña) después de un rato, se traen los datos nuevos:
+// por ejemplo, la nómina subida desde la computadora aparece en el celular sin cerrar sesión.
+let ocultoDesde = 0;
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') ocultoDesde = Date.now(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { revisarVersion(); if (sb && sesion) { tokenVigente(false).catch(() => {}); if (D.perfil && ocultoDesde && Date.now() - ocultoDesde > 20000) { tokenVigente(false).then(() => cargarTodo(true)).catch(() => {}); } else refrescarPerfil(); if (U.correo?.disponible) cargarCorreo().then(() => { if (U.tab === 'perfil' && !document.querySelector('input:focus,textarea:focus')) vPerfil(); }); } } });
 setInterval(revisarVersion, 10 * 60 * 1000);
 
 // Si el administrador cambia el plan o la licencia, se aplica al volver a la app
@@ -205,9 +209,12 @@ async function iniciar() {
   });
 }
 
-async function cargarTodo() {
-  app.classList.remove('full');
-  app.innerHTML = '<div class="cargando">Cargando tus datos…</div>';
+// silencioso = actualización al volver a la app: no muestra «Cargando…» y no interrumpe lo que se está escribiendo
+let recargando = false;
+async function cargarTodo(silencioso) {
+  if (silencioso && recargando) return;
+  recargando = true;
+  if (!silencioso) { app.classList.remove('full'); app.innerHTML = '<div class="cargando">Cargando tus datos…</div>'; }
   try {
     const uid = sesion.user.id;
     const [perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word] = await Promise.all([
@@ -223,6 +230,15 @@ async function cargarTodo() {
     ]);
     Object.assign(D, { perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word, notas: {} });
     await cargarConvs();
+    if (silencioso) {
+      U.cursoId = curso(U.cursoId) ? U.cursoId : cursos[0]?.id || null;
+      U.curEd = curso(U.curEd) ? U.curEd : cursos[0]?.id || null;
+      U.resCurso = curso(U.resCurso) ? U.resCurso : cursos[0]?.id || null;
+      if (U.estId && !estudiante(U.estId)) U.estId = null;
+      const seguro = ['panel', 'cursos', 'resumen', 'notas'].includes(U.tab) || (U.tab === 'plantillas' && U.plTab === 'cpp' && U.cppSub === 'conv');
+      if (seguro && !document.querySelector('input:focus,textarea:focus,select:focus') && !U.enviando) render();
+      return;
+    }
     if (GMAIL_CONFIG) cargarCorreo().then(() => { if (['perfil', 'panel'].includes(U.tab) && !document.querySelector('input:focus,textarea:focus')) render(); });
     const qs = new URLSearchParams(location.search);
     if (qs.get('correo')) {
@@ -238,8 +254,9 @@ async function cargarTodo() {
     if (!cursos.length && U.tab === 'panel') U.tab = 'cursos';
     render();
   } catch (e) {
+    if (silencioso) return;
     app.innerHTML = `<div class="cargando"><div style="text-align:center"><p>${esc(errorTxt(e))}</p><button id="reintentar" class="pri">Reintentar</button> <button id="salir">Cerrar sesión</button></div></div>`;
-  }
+  } finally { recargando = false; }
 }
 
 // ---------- inicio de sesión ----------
