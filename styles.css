@@ -155,3 +155,28 @@ label.check{display:flex;gap:8px;align-items:center;font-weight:500}
  textarea#inf-obs:placeholder-shown{display:none}
  .estado{border:1px solid #999}
 }
+
+/* Formato del informe */
+.fmt{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:1050px){.fmt{grid-template-columns:minmax(0,420px) minmax(0,1fr);align-items:start}.fmt .vista{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}}
+.logo-ctl{flex:1 1 160px;display:grid;gap:6px;align-content:start}
+.logo-ctl img{max-height:60px;max-width:100%;object-fit:contain;background:#fff;border-radius:6px;padding:4px;justify-self:start}
+.logo-ctl input{min-height:0;padding:6px;font-size:14px;background:light-dark(#fff,#0b0b0b)}
+table.mini{font-size:14px}table.mini td,table.mini th{padding:3px}table.mini input{min-height:36px;padding:4px 6px;font-size:14px;background:light-dark(#fff,#0b0b0b)}
+table.mini td:first-child{width:70px}table.mini td:nth-child(2){width:80px}
+.firma-fila input{flex:1 1 140px;min-height:38px;font-size:15px;background:light-dark(#fff,#0b0b0b)}
+.inf-cab{align-items:center}
+.inf-centro{flex:1;min-width:0}
+.inf-logo{max-height:80px;max-width:150px;object-fit:contain}
+.inf-cab .inf-logo:first-child{order:-1}
+.inf-lineas{font-size:14px;color:var(--mute)}
+.inf-texto{margin:0;line-height:1.6}
+.sigla{font-weight:700;border:1px solid var(--line);border-radius:6px;padding:0 6px}
+.inf-escala{line-height:1.7}
+.inf-obs-ej{border:1px dashed var(--line);border-radius:8px;padding:10px;color:var(--mute)}
+.inf-firmas{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:24px;margin-top:24px}
+.inf-firmas .inf-firma{margin-top:20px}
+@media print{.inf-firmas{break-inside:avoid}.inf-logo{max-height:70px}}
+
+.solo-movil{font-weight:600}
+@media(min-width:1050px){.solo-movil{display:none}}

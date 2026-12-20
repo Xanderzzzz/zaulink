@@ -59,7 +59,7 @@ function leerNomina(filas) {
 // ---------- estado ----------
 let sb = null, sesion = null;
 const D = { perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [], actividades: [], alertas: [], notas: {} };
-const U = { nCurso: null, nAsig: null, nTri: 1, infEst: null, infVolver: null, infObs: {}, tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
+const U = { plTab: 'comunicados', fmt: null, fmtCambios: false, fmtFoco: 'intro', nCurso: null, nAsig: null, nTri: 1, infEst: null, infVolver: null, infObs: {}, tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
 
 const curso = id => D.cursos.find(c => c.id === id);
 const tipo = id => D.tipos.find(t => t.id === id);
@@ -82,6 +82,7 @@ function telefono(raw) {
 
 function errorTxt(e) {
   const m = e?.message || String(e);
+  if (/formato_informe/i.test(m)) return 'Falta activar el formato del informe: ejecuta supabase/03_formato_informe.sql en Supabase (SQL Editor).';
   if (/permission denied/i.test(m)) return 'Faltan permisos en la base de datos. Ejecuta el archivo supabase/permisos.sql en Supabase (SQL Editor).';
   if (e?.code === '42501' || /row-level security/i.test(m)) return 'Tu licencia no está activa. Comunícate con el administrador.';
   if (/Failed to execute 'fetch'|Invalid value|ISO-8859/i.test(m)) return 'La configuración de claves en Vercel tiene un error. Revisa SUPABASE_URL y SUPABASE_ANON_KEY.';
@@ -103,7 +104,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 13;
+const VERSION = 14;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -376,8 +377,9 @@ function vCursos() {
 
 // ---------- PLANTILLAS ----------
 function vPlantillas() {
+  if (U.plTab === 'informe') return vFormatoInforme();
   const t = tipo(U.tipoEd);
-  app.innerHTML = avisoLicencia() + `<div class="two">
+  app.innerHTML = avisoLicencia() + plSelector() + `<div class="two">
   <div class="panel side"><h2>Tipos de comunicado</h2>
    ${D.tipos.map(x => `<button class="item" data-ted="${x.id}" aria-pressed="${x.id === U.tipoEd}">${esc(x.nombre)}</button>`).join('')}
    <button class="pri" id="t-nuevo">Nuevo tipo</button>
@@ -665,43 +667,170 @@ async function abrirInforme(estId) {
   try { await cargarNotas(e.curso_id); } catch { return; }
   render(); scrollTo(0, 0);
 }
+// ---------- FORMATO DEL INFORME (cada docente define el suyo) ----------
+const FORMATO_BASE = () => ({
+  titulo: 'Informe académico',
+  periodo: '',
+  lineas: '',
+  logo: '', logo2: '',
+  intro: '',
+  cierre: '',
+  mostrar: { cualitativa: true, detalle: true, comunicados: true, observaciones: true, metodo: true, marca: true },
+  escala: [
+    { min: 9, sigla: 'DAR', texto: 'Domina los aprendizajes requeridos' },
+    { min: 7, sigla: 'AAR', texto: 'Alcanza los aprendizajes requeridos' },
+    { min: 4.01, sigla: 'PAAR', texto: 'Está próximo a alcanzar los aprendizajes requeridos' },
+    { min: 0, sigla: 'NAAR', texto: 'No alcanza los aprendizajes requeridos' },
+  ],
+  firmas: [{ nombre: '{docente}', cargo: 'Docente' }, { nombre: '', cargo: 'Representante legal' }],
+});
+const MOSTRAR = { cualitativa: 'Escala cualitativa (DAR, AAR…)', detalle: 'Detalle de actividades', comunicados: 'Comunicados enviados', observaciones: 'Observaciones', metodo: 'Nota sobre cómo se calcula', marca: 'Marca ZauLink' };
+const VARS_INF = ['estudiante', 'curso', 'representante', 'docente', 'institucion', 'periodo', 'fecha_emision'];
+function mezclarFormato(f) {
+  const b = FORMATO_BASE(); f = f || {};
+  return { ...b, ...f, mostrar: { ...b.mostrar, ...(f.mostrar || {}) }, escala: Array.isArray(f.escala) && f.escala.length ? f.escala : b.escala, firmas: Array.isArray(f.firmas) ? f.firmas : b.firmas };
+}
+const formato = () => mezclarFormato(D.perfil?.formato_informe);
+const cualitativa = (v, F) => v == null ? null : [...F.escala].sort((a, b) => Number(b.min) - Number(a.min)).find(x => v >= Number(x.min)) || null;
+
+// Datos del informe a partir de las calificaciones reales
+function datosInforme(e) {
+  const c = e.curso_id;
+  return {
+    estudiante: e.nombre, representante: e.representante || '', curso: curso(c)?.nombre || '',
+    filas: asigsDelCurso(c).map(a => ({
+      nombre: a.nombre, ts: [1, 2, 3].map(t => promTri(c, a.id, t, e.id)?.p ?? null), an: promAnual(c, a.id, e.id),
+      det: [1, 2, 3].map(t => ({ t, r: promTri(c, a.id, t, e.id) })).filter(x => x.r).map(({ t, r }) => ({ t, p: r.p, notas: r.notas.map(([x, v]) => ({ nombre: x.nombre, tipo: x.tipo, fecha: x.fecha, v })) })),
+    })),
+    coms: D.coms.filter(x => x.estudiante_id === e.id).map(h => ({ nombre: tipo(h.tipo_id)?.nombre || h.tipo_nombre || 'Comunicado', canal: h.canal, creado: h.creado })),
+  };
+}
+// Datos de ejemplo para la vista previa del formato
+function datosEjemplo() {
+  const hoy = iso(new Date());
+  const fila = (nombre, ts) => ({ nombre, ts, an: r2(prom(ts.filter(v => v != null))), det: [{ t: 1, p: ts[0], notas: [{ nombre: 'Lección 1', tipo: 'formativa', fecha: hoy, v: ts[0] }, { nombre: 'Prueba', tipo: 'sumativa', fecha: hoy, v: ts[0] }] }] });
+  return { estudiante: 'APELLIDO APELLIDO NOMBRE (ejemplo)', representante: 'Nombre del representante', curso: curso(U.cursoId)?.nombre || '1ro Bachillerato A',
+    filas: [fila(D.asignaturas[0]?.nombre || 'Matemática', [9.2, 8.75, null]), fila(D.asignaturas[1]?.nombre || 'Física', [6.4, 7.1, null]), fila(D.asignaturas[2]?.nombre || 'Lengua y Literatura', [3.8, 5.2, null])],
+    coms: [{ nombre: 'Aviso de bajo rendimiento', canal: 'correo', creado: new Date().toISOString() }] };
+}
+function varsInforme(d, F) {
+  const p = D.perfil;
+  return { estudiante: d.estudiante, curso: d.curso, representante: d.representante || 'Representante legal', docente: p.nombre || '', institucion: p.institucion || '', periodo: F.periodo || '', fecha_emision: fechaLarga() };
+}
+const multilinea = s => esc(s).replace(/\n/g, '<br>');
+
+function htmlInforme(d, F, opciones = {}) {
+  const p = D.perfil, v = varsInforme(d, F), M = F.mostrar;
+  const celda = x => `<td class="n ${x != null && x < umbral() ? 'bajo' : ''}">${x == null ? '—' : f2(x)}</td>`;
+  const cual = x => { const c = cualitativa(x, F); return c ? `<span class="sigla" title="${esc(c.texto)}">${esc(c.sigla)}</span>` : '—'; };
+  const firmas = (F.firmas || []).filter(f => f.nombre || f.cargo);
+  return `<article class="informe">
+   <header class="inf-cab">
+    ${F.logo ? `<img class="inf-logo" src="${esc(F.logo)}" alt="">` : ''}
+    <div class="inf-centro">
+     ${p.institucion ? `<div class="inf-inst">${esc(p.institucion)}</div>` : ''}
+     ${F.lineas ? `<div class="inf-lineas">${multilinea(llenar(F.lineas, v))}</div>` : ''}
+     <h1>${esc(llenar(F.titulo || 'Informe académico', v))}</h1>
+     <div class="sample">${F.periodo ? 'Año lectivo ' + esc(F.periodo) + ' · ' : ''}Emitido el ${esc(fechaLarga())}</div>
+    </div>
+    ${F.logo2 ? `<img class="inf-logo" src="${esc(F.logo2)}" alt="">` : (M.marca && !F.logo ? '<div class="marca">Zau<span>Link</span></div>' : '')}
+   </header>
+   <dl class="inf-datos"><div><dt>Estudiante</dt><dd>${esc(d.estudiante)}</dd></div><div><dt>Curso</dt><dd>${esc(d.curso)}</dd></div><div><dt>Representante</dt><dd>${esc(d.representante || '—')}</dd></div><div><dt>Docente</dt><dd>${esc(p.nombre || '')}</dd></div></dl>
+   ${F.intro ? `<p class="inf-texto">${multilinea(llenar(F.intro, v))}</p>` : ''}
+   <h2>Calificaciones</h2>
+   ${d.filas.length ? `<div class="scroll"><table><thead><tr><th>Asignatura</th><th>1.º trim.</th><th>2.º trim.</th><th>3.º trim.</th><th>Promedio</th>${M.cualitativa ? '<th>Escala</th>' : ''}<th>Estado</th></tr></thead><tbody>
+   ${d.filas.map(f => `<tr><td>${esc(f.nombre)}</td>${f.ts.map(celda).join('')}${celda(f.an)}${M.cualitativa ? `<td>${cual(f.an)}</td>` : ''}<td>${f.an == null ? '—' : f.an < umbral() ? '<span class="estado no">En riesgo</span>' : '<span class="estado si">Alcanza</span>'}</td></tr>`).join('')}
+   </tbody></table></div>
+   ${M.cualitativa ? `<p class="sample inf-escala">${[...F.escala].sort((a, b) => Number(b.min) - Number(a.min)).map(x => `<b>${esc(x.sigla)}</b> ${esc(x.texto)} (desde ${f2(Number(x.min))})`).join(' · ')}</p>` : ''}
+   ${M.metodo ? `<p class="sample">Nota trimestral: formativa ${r2(pesoF() * 100)} % y sumativa ${r2(100 - pesoF() * 100)} %. Promedio: media de los trimestres con notas. Nota mínima: ${f2(umbral())}/10.</p>` : ''}
+   ${M.detalle ? d.filas.map(f => f.det.map(x => `<details class="inf-det"><summary>${esc(f.nombre)} · ${x.t}.º trimestre · ${f2(x.p)}</summary><ul>${x.notas.map(n => `<li>${esc(n.nombre)} <small>(${n.tipo}, ${esc(fechaCorta(n.fecha))})</small>: <b>${f2(n.v)}</b></li>`).join('')}</ul></details>`).join('')).join('') : ''}`
+   : '<p class="vacio">Aún no hay calificaciones registradas para este curso.</p>'}
+   ${M.comunicados ? `<h2>Comunicados enviados al representante (${d.coms.length})</h2>
+   ${d.coms.length ? `<ul class="hist">${d.coms.slice(0, 40).map(h => { const dt = new Date(h.creado); return `<li><span>${esc(h.nombre)}</span><small>${h.canal === 'whatsapp' ? 'WhatsApp' : 'Correo'} · ${dt.getDate()} ${MESES[dt.getMonth()].slice(0, 3)} ${dt.getFullYear()}</small></li>`; }).join('')}</ul>` : '<p class="vacio">Ninguno.</p>'}` : ''}
+   ${M.observaciones ? `<h2>Observaciones</h2>${opciones.obsEditable ? `<textarea id="inf-obs" rows="4" placeholder="Escribe aquí recomendaciones o compromisos (opcional)">${esc(opciones.obs || '')}</textarea>` : `<div class="inf-obs-ej">${esc(opciones.obs || 'Aquí el docente escribe sus recomendaciones.')}</div>`}` : ''}
+   ${F.cierre ? `<p class="inf-texto">${multilinea(llenar(F.cierre, v))}</p>` : ''}
+   ${firmas.length ? `<div class="inf-firmas">${firmas.map(f => `<div class="inf-firma"><div class="linea"></div><div><b>${multilinea(llenar(f.nombre || '', v)) || '&nbsp;'}</b></div><div class="sample">${esc(llenar(f.cargo || '', v))}</div></div>`).join('')}</div>` : ''}
+  </article>`;
+}
+
 function textoInforme(e) {
-  const c = e.curso_id, p = D.perfil, lin = [];
-  lin.push(`${p.institucion || ''}`.trim(), 'INFORME ACADÉMICO', `Fecha de emisión: ${fechaLarga()}`, '', `Estudiante: ${e.nombre}`, `Curso: ${curso(c)?.nombre || ''}`, `Representante: ${e.representante || ''}`, '');
-  for (const a of asigsDelCurso(c)) {
-    const ts = [1, 2, 3].map(t => promTri(c, a.id, t, e.id)?.p), an = promAnual(c, a.id, e.id);
-    lin.push(`${a.nombre}: T1 ${f2(ts[0]) || '—'} · T2 ${f2(ts[1]) || '—'} · T3 ${f2(ts[2]) || '—'} · Promedio ${f2(an) || '—'}${an != null && an < umbral() ? ' (bajo la nota mínima)' : ''}`);
+  const F = formato(), d = datosInforme(e), v = varsInforme(d, F), M = F.mostrar, p = D.perfil, lin = [];
+  if (p.institucion) lin.push(p.institucion);
+  if (F.lineas) lin.push(llenar(F.lineas, v));
+  lin.push(llenar(F.titulo || 'Informe académico', v).toUpperCase());
+  if (F.periodo) lin.push('Año lectivo: ' + F.periodo);
+  lin.push(`Fecha de emisión: ${fechaLarga()}`, '', `Estudiante: ${d.estudiante}`, `Curso: ${d.curso}`, `Representante: ${d.representante}`, '');
+  if (F.intro) lin.push(llenar(F.intro, v), '');
+  for (const f of d.filas) {
+    const c = M.cualitativa ? cualitativa(f.an, F) : null;
+    lin.push(`${f.nombre}: T1 ${f2(f.ts[0]) || '—'} · T2 ${f2(f.ts[1]) || '—'} · T3 ${f2(f.ts[2]) || '—'} · Promedio ${f2(f.an) || '—'}${c ? ' (' + c.sigla + ')' : ''}${f.an != null && f.an < umbral() ? ' – bajo la nota mínima' : ''}`);
   }
   const obs = $('inf-obs')?.value.trim();
-  if (obs) lin.push('', 'Observaciones:', obs);
+  if (M.observaciones && obs) lin.push('', 'Observaciones:', obs);
+  if (F.cierre) lin.push('', llenar(F.cierre, v));
   lin.push('', 'Atentamente,', p.firma || p.nombre || '');
-  return lin.filter((l, i) => i || l).join('\n');
+  return lin.join('\n');
 }
+
 function vInforme() {
   const e = estudiante(U.infEst);
   if (!e || !D.notas[e.curso_id]) { U.tab = U.infVolver || 'notas'; return render(); }
-  const c = e.curso_id, p = D.perfil, asigs = asigsDelCurso(c), tel = telefono(e.telefono);
-  const coms = D.coms.filter(x => x.estudiante_id === e.id);
-  const celdaP = v => `<td class="n ${v != null && v < umbral() ? 'bajo' : ''}">${v == null ? '—' : f2(v)}</td>`;
-  app.innerHTML = `<div class="noprint row" style="margin-bottom:14px"><button data-volver="1">← Volver</button><button class="pri" id="inf-imprimir">Imprimir o guardar PDF</button><button id="inf-correo" ${correoOk(e.correo) && licenciaOk() ? '' : 'disabled'}>Enviar al representante por correo</button><a class="btn wa" id="inf-wa" href="#" target="_blank" rel="noopener" aria-disabled="${!(tel && licenciaOk())}">WhatsApp</a></div>
-  <article class="informe">
-   <header class="inf-cab"><div><div class="inf-inst">${esc(p.institucion || '')}</div><h1>Informe académico</h1><div class="sample">Emitido el ${esc(fechaLarga())}</div></div><div class="marca">Zau<span>Link</span></div></header>
-   <dl class="inf-datos"><div><dt>Estudiante</dt><dd>${esc(e.nombre)}</dd></div><div><dt>Curso</dt><dd>${esc(curso(c)?.nombre || '')}</dd></div><div><dt>Representante</dt><dd>${esc(e.representante || '—')}</dd></div><div><dt>Docente</dt><dd>${esc(p.nombre || '')}</dd></div></dl>
-   <h2>Calificaciones</h2>
-   ${asigs.length ? `<div class="scroll"><table><thead><tr><th>Asignatura</th><th>1.º trim.</th><th>2.º trim.</th><th>3.º trim.</th><th>Promedio</th><th>Estado</th></tr></thead><tbody>
-   ${asigs.map(a => { const an = promAnual(c, a.id, e.id); return `<tr><td>${esc(a.nombre)}</td>${[1, 2, 3].map(t => celdaP(promTri(c, a.id, t, e.id)?.p)).join('')}${celdaP(an)}<td>${an == null ? '—' : an < umbral() ? '<span class="estado no">En riesgo</span>' : '<span class="estado si">Alcanza</span>'}</td></tr>`; }).join('')}
-   </tbody></table></div>
-   <p class="sample">Nota trimestral: formativa ${r2(pesoF() * 100)} % y sumativa ${r2(100 - pesoF() * 100)} %. Promedio: media de los trimestres con notas. Nota mínima: ${f2(umbral())}/10.</p>
-   ${asigs.map(a => [1, 2, 3].map(t => { const r = promTri(c, a.id, t, e.id); return r ? `<details class="inf-det"><summary>${esc(a.nombre)} · ${t}.º trimestre · ${f2(r.p)}</summary><ul>${r.notas.map(([x, v]) => `<li>${esc(x.nombre)} <small>(${x.tipo}, ${esc(fechaCorta(x.fecha))})</small>: <b>${f2(v)}</b></li>`).join('')}</ul></details>` : ''; }).join('')).join('')}`
-   : '<p class="vacio">Aún no hay calificaciones registradas para este curso.</p>'}
-   <h2>Comunicados enviados al representante (${coms.length})</h2>
-   ${coms.length ? `<ul class="hist">${coms.slice(0, 40).map(h => { const d = new Date(h.creado); return `<li><span>${esc(tipo(h.tipo_id)?.nombre || h.tipo_nombre || 'Comunicado')}</span><small>${h.canal === 'whatsapp' ? 'WhatsApp' : 'Correo'} · ${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)} ${d.getFullYear()}</small></li>`; }).join('')}</ul>` : '<p class="vacio">Ninguno.</p>'}
-   <h2>Observaciones</h2>
-   <textarea id="inf-obs" rows="4" placeholder="Escribe aquí recomendaciones o compromisos (opcional)">${esc(U.infObs?.[e.id] || '')}</textarea>
-   <div class="inf-firma"><div class="linea"></div><div>${esc(p.firma || p.nombre || '').replace(/\n/g, '<br>')}</div></div>
-  </article>`;
+  const tel = telefono(e.telefono);
+  app.innerHTML = `<div class="noprint row" style="margin-bottom:14px"><button data-volver="1">← Volver</button><button class="pri" id="inf-imprimir">Imprimir o guardar PDF</button><button id="inf-correo" ${correoOk(e.correo) && licenciaOk() ? '' : 'disabled'}>Enviar al representante por correo</button><a class="btn wa" id="inf-wa" href="#" target="_blank" rel="noopener" aria-disabled="${!(tel && licenciaOk())}">WhatsApp</a><button data-plinforme="1" class="sm" style="margin-inline-start:auto">Cambiar formato</button></div>
+  ${htmlInforme(datosInforme(e), formato(), { obsEditable: true, obs: U.infObs?.[e.id] || '' })}`;
   actualizarWaInforme();
 }
+
+// Editor del formato (en la pestaña Plantillas)
+function vFormatoInforme() {
+  if (!U.fmt) U.fmt = JSON.parse(JSON.stringify(formato()));
+  const F = U.fmt;
+  const logoCtl = (k, l) => `<div class="logo-ctl"><b class="lbl">${l}</b>${F[k] ? `<img src="${esc(F[k])}" alt=""><button type="button" class="sm" data-quitarlogo="${k}">Quitar</button>` : ''}<input type="file" accept="image/*" data-logo="${k}"></div>`;
+  app.innerHTML = avisoLicencia() + plSelector() + `<div class="fmt">
+  <form class="panel side" id="f-formato">
+   <h2>Formato del informe</h2>
+   <a class="solo-movil" href="#fmt-vista">Ver vista previa ↓</a>
+   <label>Título<input data-fmt="titulo" value="${esc(F.titulo)}"></label>
+   <label>Año lectivo<input data-fmt="periodo" value="${esc(F.periodo)}" placeholder="Ej.: 2026-2027"></label>
+   <label>Líneas del encabezado (debajo de la institución)<textarea data-fmt="lineas" rows="3" placeholder="Ej.: Coordinación Zonal 9 · Distrito 17D06&#10;Bachillerato Técnico">${esc(F.lineas)}</textarea></label>
+   <div class="row">${logoCtl('logo', 'Logo izquierdo')}${logoCtl('logo2', 'Logo derecho')}</div>
+   <label>Texto al inicio (opcional)<textarea data-fmt="intro" rows="3" placeholder="Ej.: Se pone en conocimiento del representante de {estudiante} el siguiente reporte…">${esc(F.intro)}</textarea></label>
+   <label>Texto al final (opcional)<textarea data-fmt="cierre" rows="3">${esc(F.cierre)}</textarea></label>
+   <div><b class="lbl">Insertar dato (en el último texto que tocaste)</b><div class="vars">${VARS_INF.map(x => `<button type="button" data-varinf="${x}">{${x}}</button>`).join('')}</div></div>
+   <div><b class="lbl">Secciones que se muestran</b><div class="checks">${Object.entries(MOSTRAR).map(([k, l]) => `<label><input type="checkbox" data-mostrar="${k}" ${F.mostrar[k] ? 'checked' : ''}>${l}</label>`).join('')}</div></div>
+   <div><b class="lbl">Escala cualitativa (de mayor a menor)</b>
+    <table class="mini"><thead><tr><th>Desde</th><th>Sigla</th><th>Descripción</th><th></th></tr></thead><tbody>
+    ${F.escala.map((x, i) => `<tr><td><input data-esc="${i}" data-k="min" inputmode="decimal" value="${esc(x.min)}"></td><td><input data-esc="${i}" data-k="sigla" value="${esc(x.sigla)}"></td><td><input data-esc="${i}" data-k="texto" value="${esc(x.texto)}"></td><td><button type="button" class="sm" data-quitaresc="${i}" aria-label="Quitar">✕</button></td></tr>`).join('')}
+    </tbody></table><button type="button" class="sm" data-agregaresc="1">Agregar nivel</button></div>
+   <div><b class="lbl">Firmas</b>
+    ${F.firmas.map((x, i) => `<div class="row firma-fila"><input data-fir="${i}" data-k="nombre" value="${esc(x.nombre)}" placeholder="Nombre (puede ser {docente})"><input data-fir="${i}" data-k="cargo" value="${esc(x.cargo)}" placeholder="Cargo (Docente, Rector…)"><button type="button" class="sm" data-quitarfir="${i}" aria-label="Quitar firma">✕</button></div>`).join('')}
+    ${F.firmas.length < 4 ? '<button type="button" class="sm" data-agregarfir="1">Agregar firma</button>' : ''}</div>
+   <div class="row"><button class="pri">Guardar formato</button><button type="button" id="fmt-base">${U.armado === 'fmt' ? '¿Seguro? Toca otra vez' : 'Volver al formato original'}</button></div>
+   ${U.fmtCambios ? '<p class="nota">Tienes cambios sin guardar.</p>' : ''}
+  </form>
+  <div class="vista"><p class="sample noprint">Vista previa con datos de ejemplo</p><div id="fmt-vista">${htmlInforme(datosEjemplo(), F)}</div></div>
+  </div>`;
+}
+function refrescarVista() { const v = $('fmt-vista'); if (v && U.fmt) v.innerHTML = htmlInforme(datosEjemplo(), U.fmt); }
+const plSelector = () => `<div class="cursos noprint" style="margin-bottom:14px"><button data-pltab="comunicados" aria-pressed="${U.plTab !== 'informe'}">Comunicados</button><button data-pltab="informe" aria-pressed="${U.plTab === 'informe'}">Formato del informe</button></div>`;
+
+// Reduce el logo para que pese poco (se guarda junto al formato)
+function leerLogo(file) {
+  return new Promise((ok, mal) => {
+    if (!file || !/^image\//.test(file.type)) return mal(new Error('Elige una imagen (PNG o JPG)'));
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, 360 / img.width, 180 / img.height), w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      let d = cv.toDataURL('image/png'); if (d.length > 160000) d = cv.toDataURL('image/jpeg', 0.85);
+      ok(d);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); mal(new Error('No se pudo leer la imagen')); };
+    img.src = url;
+  });
+}
+
 function actualizarWaInforme() {
   const e = estudiante(U.infEst), a = $('inf-wa'), tel = telefono(e?.telefono);
   if (a && tel) a.href = `https://wa.me/${tel}?text=${encodeURIComponent(textoInforme(e))}`;
@@ -711,7 +840,7 @@ function actualizarWaInforme() {
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('button,a'); if (!b) return;
   const d = b.dataset;
-  const armados = ['c-borrar', 't-borrar', 't-reset'];
+  const armados = ['c-borrar', 't-borrar', 't-reset', 'fmt-base'];
   if (U.armado && !armados.includes(b.id) && !d.dele && !d.delact && !d.delasig) U.armado = '';
   if (b.id === 'salir') { await sb?.auth.signOut(); Object.assign(U, { estId: null, ex: {}, enviados: {}, ultimo: null, admin: null, tab: 'panel' }); vLogin(); return; }
   if (b.id === 'reintentar') { cargarTodo(); return; }
@@ -737,6 +866,25 @@ document.addEventListener('click', async ev => {
   if (d.alerta) { const [eid, aid, t] = d.alerta.split('|'); b.disabled = true; try { await enviarAlerta(estudiante(eid), aid, Number(t), false); } catch (err) { toast(errorTxt(err)); } pintarRiesgo(); return; }
   if (d.alertawa) { if (b.getAttribute('aria-disabled') === 'true') { ev.preventDefault(); return; } const [eid, aid, t] = d.alertawa.split('|'); alertaWa(estudiante(eid), aid, Number(t)); return; }
   if (d.informe) { abrirInforme(d.informe); return; }
+
+  // Formato del informe
+  if (d.pltab) { U.plTab = d.pltab; vPlantillas(); scrollTo(0, 0); return; }
+  if (d.plinforme) { U.tab = 'plantillas'; U.plTab = 'informe'; render(); scrollTo(0, 0); return; }
+  if (U.fmt && (d.quitarlogo || d.agregaresc || d.quitaresc || d.agregarfir || d.quitarfir || d.varinf || b.id === 'fmt-base')) {
+    const F = U.fmt;
+    if (d.quitarlogo) F[d.quitarlogo] = '';
+    if (d.agregaresc) F.escala.push({ min: 0, sigla: '', texto: '' });
+    if (d.quitaresc) F.escala.splice(Number(d.quitaresc), 1);
+    if (d.agregarfir) F.firmas.push({ nombre: '', cargo: '' });
+    if (d.quitarfir) F.firmas.splice(Number(d.quitarfir), 1);
+    if (d.varinf) {
+      const ta = app.querySelector(`textarea[data-fmt="${U.fmtFoco}"]`) || app.querySelector('textarea[data-fmt="intro"]'), ins = `{${d.varinf}}`, s0 = ta.selectionStart ?? ta.value.length;
+      ta.value = ta.value.slice(0, s0) + ins + ta.value.slice(ta.selectionEnd ?? s0); F[ta.dataset.fmt] = ta.value; ta.focus(); ta.selectionStart = ta.selectionEnd = s0 + ins.length;
+      U.fmtCambios = true; refrescarVista(); return;
+    }
+    if (b.id === 'fmt-base') { if (U.armado !== 'fmt') { U.armado = 'fmt'; vFormatoInforme(); return; } U.fmt = FORMATO_BASE(); U.armado = ''; }
+    U.fmtCambios = true; vFormatoInforme(); return;
+  }
   if (d.volver) { U.tab = U.infVolver || 'notas'; render(); return; }
   if (b.id === 'inf-imprimir') { app.querySelectorAll('details.inf-det').forEach(x => x.open = true); if (window.ZauLinkApp?.imprimir) window.ZauLinkApp.imprimir(); else window.print(); return; }
   if (b.id === 'inf-correo') {
@@ -853,6 +1001,13 @@ document.addEventListener('submit', async ev => {
       const c = await q(sb.from('cursos').insert({ nombre: n, orden: D.cursos.length + 1 }).select().single());
       D.cursos.push(c); U.curEd = c.id; if (!U.cursoId) U.cursoId = c.id; if (!U.resCurso) U.resCurso = c.id; vCursos();
     }
+    if (f.id === 'f-formato') {
+      const F = JSON.parse(JSON.stringify(U.fmt));
+      F.escala = F.escala.map(x => ({ min: Number(String(x.min).replace(',', '.')), sigla: String(x.sigla || '').trim(), texto: String(x.texto || '').trim() })).filter(x => isFinite(x.min) && (x.sigla || x.texto)).sort((a, b) => b.min - a.min);
+      F.firmas = F.firmas.map(x => ({ nombre: String(x.nombre || '').trim(), cargo: String(x.cargo || '').trim() })).filter(x => x.nombre || x.cargo);
+      await q(sb.from('perfiles').update({ formato_informe: F }).eq('id', D.perfil.id));
+      D.perfil.formato_informe = F; U.fmt = JSON.parse(JSON.stringify(mezclarFormato(F))); U.fmtCambios = false; toast('Formato del informe guardado'); vFormatoInforme(); return;
+    }
     if (f.id === 'f-act') {
       const nombre = $('na-nombre').value.trim(); if (!nombre) return;
       const a = await q(sb.from('actividades').insert({ curso_id: U.nCurso, asignatura_id: U.nAsig, trimestre: U.nTri, tipo: $('na-tipo').value, nombre, fecha: $('na-fecha').value || iso(new Date()), orden: actsDe(U.nCurso, U.nAsig, U.nTri).length + 1 }).select().single());
@@ -889,6 +1044,7 @@ document.addEventListener('change', async ev => {
   if (el.dataset.k && el.dataset.t) { exDe(el.dataset.t)[el.dataset.k] = el.value; vPanel(); return; }
   if (id === 'res-curso') { U.resCurso = el.value; vResumen(); return; }
   if (id === 'n-asig') { U.nAsig = el.value; vNotas(); return; }
+  if (el.dataset?.logo && el.files?.[0]) { try { U.fmt[el.dataset.logo] = await leerLogo(el.files[0]); U.fmtCambios = true; vFormatoInforme(); } catch (e) { toast(e.message); } return; }
   if (el.classList?.contains('nota')) { guardarNota(el); return; }
   if (id === 'c-hoja') { U.archivo.hoja = el.value; vCursos(); return; }
   if (id === 'c-archivo' && el.files[0]) {
@@ -924,9 +1080,18 @@ document.addEventListener('keydown', ev => {
   }
 });
 document.addEventListener('input', ev => {
+  const el = ev.target, dd = el.dataset || {};
+  if (U.fmt && (dd.fmt || dd.esc || dd.fir || dd.mostrar)) {
+    if (dd.fmt) U.fmt[dd.fmt] = el.value;
+    if (dd.esc) U.fmt.escala[Number(dd.esc)][dd.k] = el.value;
+    if (dd.fir) U.fmt.firmas[Number(dd.fir)][dd.k] = el.value;
+    if (dd.mostrar) U.fmt.mostrar[dd.mostrar] = el.checked;
+    if (!U.fmtCambios) { U.fmtCambios = true; const f = $('f-formato'); if (f && !f.querySelector('.nota')) f.insertAdjacentHTML('beforeend', '<p class="nota">Tienes cambios sin guardar.</p>'); }
+    clearTimeout(U.tVista); U.tVista = setTimeout(refrescarVista, 200); return;
+  }
   if (ev.target.id === 'inf-obs') { U.infObs[U.infEst] = ev.target.value; clearTimeout(U.tObs); U.tObs = setTimeout(actualizarWaInforme, 300); }
 });
-document.addEventListener('focusin', ev => { if (ev.target.classList?.contains('nota')) ev.target.select(); });
+document.addEventListener('focusin', ev => { if (ev.target.classList?.contains('nota')) ev.target.select(); if (ev.target.dataset?.fmt && ev.target.tagName === 'TEXTAREA') U.fmtFoco = ev.target.dataset.fmt; });
 
 document.addEventListener('click', ev => { const el = ev.target; if (el.matches?.('input[type=date]')) { try { el.showPicker(); } catch {} } });
 
