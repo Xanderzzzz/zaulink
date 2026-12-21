@@ -95,7 +95,7 @@ function leerNomina(filas) {
 // ---------- estado ----------
 let CONTACTO = null, LIMITES = null, GMAIL_CONFIG = false, BETA = false;
 let sb = null, sesion = null;
-const D = { word: null, perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [], actividades: [], alertas: [], notas: {} };
+const D = { word: null, perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [], actividades: [], alertas: [], notas: {}, mej: {}, sup: {} };
 const U = { plTab: 'comunicados', fmt: null, fmtCambios: false, fmtFoco: 'intro', nCurso: null, nAsig: null, nTri: 1, infEst: null, infVolver: null, infObs: {}, tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
 
 const curso = id => D.cursos.find(c => c.id === id);
@@ -161,7 +161,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 50;
+const VERSION = 51;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -230,7 +230,7 @@ async function cargarTodo(silencioso) {
       todo(() => sb.from('alertas').select('*').order('creado', { ascending: false })).catch(() => []),
       Promise.resolve(null),   // (el Word institucional general se retiró; ahora hay formatos personalizados por institución)
     ]);
-    Object.assign(D, { perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word, notas: {} });
+    Object.assign(D, { perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word, notas: {}, mej: {}, sup: {} });
     await cargarConvs();
     if (silencioso) {
       U.cursoId = curso(U.cursoId) ? U.cursoId : cursos[0]?.id || null;
@@ -747,7 +747,9 @@ function vPerfil() {
    <label>Tu teléfono (WhatsApp)${esAdmin() ? ' · los docentes lo usarán para contactarte' : ''}<input id="pf-telefono" inputmode="tel" value="${esc(p.telefono || '')}" placeholder="0991234567"></label>
    ${modulo('calificaciones') ? `<h2 style="margin-top:8px">Calificaciones</h2>
    <div class="row"><label>Nota mínima (bajo esta nota hay riesgo)<input id="pf-umbral" type="number" min="1" max="10" step="0.01" value="${esc(p.umbral ?? 7)}"></label>
-   <label>Peso de la evaluación formativa (%)<input id="pf-peso_formativa" type="number" min="0" max="100" step="1" value="${esc(p.peso_formativa ?? 70)}"></label></div>
+   <label>Peso de la evaluación formativa (%)<input id="pf-peso_formativa" type="number" min="0" max="100" step="1" value="${esc(fiscal() ? 70 : p.peso_formativa ?? 70)}" ${fiscal() ? 'disabled' : ''}></label></div>
+   ${'fiscal' in p ? `<label class="check"><input type="checkbox" id="pf-fiscal" ${fiscal() ? 'checked' : ''}> Institución fiscal: 70 % formativa y 30 % sumativa obligatorio (instructivo 2026). Desmárcalo si trabajas en una particular, municipal o fiscomisional para ajustar el peso.</label>
+   <label class="check"><input type="checkbox" id="pf-mejora_formativa" ${p.mejora_formativa ? 'checked' : ''}> Mi institución permite mejorar las notas formativas (según su MIEE)</label>` : '<p class="sample">Para activar las mejoras y el supletorio del instructivo 2026, ejecuta supabase/12_instructivo_2026.sql en Supabase.</p>'}
    <label class="check"><input type="checkbox" id="pf-alerta_auto" ${p.alerta_auto !== false ? 'checked' : ''}> Aviso automático de bajo rendimiento: el correo sale solo y el WhatsApp queda listo para enviar con un toque</label>
    <label>Notas mínimas registradas en el trimestre antes del aviso automático<input id="pf-alerta_min_notas" type="number" min="1" max="20" step="1" value="${esc(p.alerta_min_notas ?? 2)}"></label>
    <p class="sample">La sumativa vale el resto (${esc(100 - Number(p.peso_formativa ?? 70))} %). El aviso automático se envía una sola vez por asignatura y trimestre; luego puedes reenviarlo desde Calificaciones.</p>` : ''}
@@ -801,11 +803,14 @@ async function vAdmin() {
 
 // ---------- CALIFICACIONES ----------
 const ORD = ['primer', 'segundo', 'tercer'];
-const r2 = n => Math.round(n * 100) / 100;
+// Instructivo 2026: dos decimales truncados, sin redondeo (7,666 → 7,66)
+const r2 = n => n == null ? null : Math.floor(Number(n) * 100 + 1e-6) / 100;
 const f2 = n => n == null ? '' : Number(n).toFixed(2);
 const prom = v => v.reduce((a, b) => a + b, 0) / v.length;
 const umbral = () => Number(D.perfil?.umbral ?? 7);
-const pesoF = () => Math.min(100, Math.max(0, Number(D.perfil?.peso_formativa ?? 70))) / 100;
+const fiscal = () => D.perfil?.fiscal !== false;
+// Fiscales: 70 % formativa y 30 % sumativa obligatorio. Particulares, municipales y fiscomisionales: referencial.
+const pesoF = () => fiscal() ? 0.7 : Math.min(100, Math.max(0, Number(D.perfil?.peso_formativa ?? 70))) / 100;
 const asignatura = id => D.asignaturas.find(a => a.id === id);
 const estudiante = id => D.estudiantes.find(e => e.id === id);
 
@@ -819,29 +824,96 @@ async function todo(armar) {
   }
 }
 
+// Secciones del trimestre: primer parcial, segundo parcial y evaluaciones sumativas del período académico
+const SEC = { 1: 'Primer parcial', 2: 'Segundo parcial', S: 'Evaluaciones sumativas del período académico' };
+const SEC_CORTO = { 1: 'primer parcial', 2: 'segundo parcial', S: 'sumativa del período' };
+const ORDEN_SEC = { 1: 0, 2: 1, S: 2 };
+const secDe = x => x.tipo === 'sumativa' ? 'S' : (Number(x.parcial) === 2 ? 2 : 1);
+const nivelDe = c => curso(c)?.nivel === 'elemental' ? 'elemental' : 'media';
 const actsDe = (c, a, t) => D.actividades.filter(x => x.curso_id === c && x.asignatura_id === a && x.trimestre === t)
-  .sort((x, y) => (x.tipo === y.tipo ? 0 : x.tipo === 'formativa' ? -1 : 1) || (x.orden - y.orden) || String(x.creado).localeCompare(String(y.creado)));
+  .sort((x, y) => (ORDEN_SEC[secDe(x)] - ORDEN_SEC[secDe(y)]) || (x.orden - y.orden) || String(x.creado).localeCompare(String(y.creado)));
 async function cargarNotas(cursoId, forzar) {
   if (!cursoId || (D.notas[cursoId] && !forzar)) return;
-  const filas = await todo(() => sb.from('calificaciones').select('id,actividad_id,estudiante_id,nota').eq('curso_id', cursoId));
-  const m = new Map(); filas.forEach(f => { if (f.actividad_id && f.nota != null) m.set(f.actividad_id + '|' + f.estudiante_id, Number(f.nota)); });
-  D.notas[cursoId] = m;
+  let filas;
+  try { filas = await todo(() => sb.from('calificaciones').select('id,actividad_id,estudiante_id,nota,mejora,mejora_tipo').eq('curso_id', cursoId)); }
+  catch { filas = await todo(() => sb.from('calificaciones').select('id,actividad_id,estudiante_id,nota').eq('curso_id', cursoId)); }
+  const m = new Map(), mj = new Map();
+  filas.forEach(f => {
+    if (!f.actividad_id || f.nota == null) return;
+    m.set(f.actividad_id + '|' + f.estudiante_id, Number(f.nota));
+    if (f.mejora != null && f.mejora_tipo) mj.set(f.actividad_id + '|' + f.estudiante_id, { m: Number(f.mejora), tipo: f.mejora_tipo });
+  });
+  const sp = new Map();
+  try { (await todo(() => sb.from('supletorios').select('estudiante_id,asignatura_id,nota').eq('curso_id', cursoId))).forEach(f => sp.set(f.asignatura_id + '|' + f.estudiante_id, Number(f.nota))); } catch {}
+  D.notas[cursoId] = m; D.mej[cursoId] = mj; D.sup[cursoId] = sp;
 }
 const nota = (c, actId, estId) => D.notas[c]?.get(actId + '|' + estId);
 
-// Nota del trimestre: formativa y sumativa ponderadas (70/30 por defecto). Si solo hay un tipo, se usa ese.
+// ---------- MEJORA DE CALIFICACIONES (instructivo 2026, sección 8) ----------
+// Directa: notas de 7,00 a 8,99 → promedio con tope 9,00 (1 por asignatura, 3 al año)
+// Con refuerzo pedagógico: notas de 0,01 a 6,99 → promedio con tope 7,00 (2 por asignatura, 6 al año)
+// Formativa: la define el MIEE de cada institución (aquí: promedio de ambas notas, sin tope)
+// En todos los casos se mantiene la nota más alta.
+const MEJ = {
+  directa: { nombre: 'Mejora directa', tope: 9, lim: [1, 3] },
+  refuerzo: { nombre: 'Mejora con refuerzo pedagógico', tope: 7, lim: [2, 6] },
+  formativa: { nombre: 'Mejora de evaluación formativa (MIEE)', tope: 10, lim: null },
+};
+const mejoraDe = (c, actId, estId) => D.mej[c]?.get(actId + '|' + estId) || null;
+function notaEfectiva(n, mj) {
+  if (n == null || !mj || mj.m == null) return n;
+  const v = Math.min(MEJ[mj.tipo]?.tope ?? 10, r2((n + mj.m) / 2));
+  return v > n ? v : n;
+}
+const notaE = (c, x, estId) => notaEfectiva(nota(c, x.id, estId), mejoraDe(c, x.id, estId));
+function tipoMejora(x, n) {
+  if (n == null) return null;
+  if (x.tipo === 'sumativa') return n >= 7 && n < 9 ? 'directa' : n > 0 && n < 7 ? 'refuerzo' : null;
+  return D.perfil?.mejora_formativa && n < 10 ? 'formativa' : null;
+}
+// Oportunidades ya usadas por el estudiante (en la asignatura y en todo el año)
+function usoMejoras(c, estId, asigId, tipo, sinContar) {
+  let asig = 0, anio = 0;
+  for (const [k, v] of D.mej[c] || []) {
+    if (v.tipo !== tipo || k === sinContar) continue;
+    const [actId, eId] = k.split('|'); if (eId !== estId) continue;
+    const act = D.actividades.find(x => x.id === actId); if (!act) continue;
+    anio++; if (act.asignatura_id === asigId) asig++;
+  }
+  return { asig, anio };
+}
+
+// Nota del trimestre según el nivel del curso (todo truncado a dos decimales)
+//  · Media, Superior y Bachillerato: formativa (promedio de todos los aportes del 1.er y 2.º parcial) × 70 %
+//    + sumativa del período × 30 %. Si solo hay una parte, se muestra esa mientras tanto.
+//  · Básica Elemental: promedio simple de los promedios del 1.er parcial, 2.º parcial y sumativas del período.
 function promTri(c, a, t, estId) {
-  const conNota = actsDe(c, a, t).map(x => [x, nota(c, x.id, estId)]).filter(([, v]) => v != null);
+  const conNota = actsDe(c, a, t).map(x => [x, notaE(c, x, estId)]).filter(([, v]) => v != null);
   if (!conNota.length) return null;
-  const F = conNota.filter(([x]) => x.tipo === 'formativa').map(([, v]) => v), S = conNota.filter(([x]) => x.tipo === 'sumativa').map(([, v]) => v);
-  const pf = F.length ? prom(F) : null, ps = S.length ? prom(S) : null;
-  const p = pf != null && ps != null ? pf * pesoF() + ps * (1 - pesoF()) : (pf ?? ps);
-  return { p: r2(p), F: pf != null ? r2(pf) : null, S: ps != null ? r2(ps) : null, n: conNota.length, notas: conNota };
+  const de = k => conNota.filter(([x]) => secDe(x) === k).map(([, v]) => v);
+  const media = v => v.length ? r2(prom(v)) : null;
+  const P1 = media(de(1)), P2 = media(de(2)), S = media(de('S')), F = media([...de(1), ...de(2)]);
+  let p;
+  if (nivelDe(c) === 'elemental') p = r2(prom([P1, P2, S].filter(v => v != null)));
+  else p = F != null && S != null ? r2(r2(F * pesoF()) + r2(S * (1 - pesoF()))) : (F ?? S);
+  return { p, F, S, P1, P2, n: conNota.length, notas: conNota };
 }
 function promAnual(c, a, estId) {
   const ts = [1, 2, 3].map(t => promTri(c, a, t, estId)?.p).filter(v => v != null);
   return ts.length ? r2(prom(ts)) : null;
 }
+// Promedio final con evaluación supletoria (Media, Superior y Bachillerato: 4,01 a 6,99; si saca 7 o más, queda 7,00)
+const supDe = (c, a, estId) => D.sup[c]?.get(a + '|' + estId) ?? null;
+function finalAsig(c, a, estId) {
+  const an = promAnual(c, a, estId); if (an == null) return null;
+  const nt = [1, 2, 3].filter(t => promTri(c, a, t, estId)).length;
+  const puedeSup = nivelDe(c) === 'media' && an >= 4.01 && an < 7;
+  const sup = puedeSup ? supDe(c, a, estId) : null;
+  const fin = sup != null && sup >= 7 ? 7 : an;
+  const estado = fin >= 7 ? 'aprobado' : nt < 3 ? 'curso' : puedeSup ? (sup == null ? 'supletorio' : 'noaprueba') : 'noaprueba';
+  return { an, sup, fin, puedeSup, nt, estado };
+}
+const ESTADO = { aprobado: 'Aprueba', curso: 'Año en curso', supletorio: 'Supletorio', noaprueba: 'No alcanza' };
 const asigsDelCurso = c => D.asignaturas.filter(a => D.actividades.some(x => x.curso_id === c && x.asignatura_id === a.id));
 const alertaDe = (estId, a, t) => D.alertas.find(x => x.estudiante_id === estId && x.asignatura_id === a && x.trimestre === t);
 
@@ -863,7 +935,7 @@ function valoresDe(e, extra = {}) {
 function mensajeAlerta(e, asigId, t) {
   const tp = D.tipos.find(x => x.clave === 'alerta_notas');
   const r = promTri(e.curso_id, asigId, t, e.id);
-  const notas = r ? r.notas.map(([x, v]) => `- ${x.nombre} (${x.tipo}): ${f2(v)}`).join('\n') : '';
+  const notas = r ? r.notas.map(([x, v]) => `- ${x.nombre} (${SEC_CORTO[secDe(x)]}): ${f2(v)}`).join('\n') : '';
   const v = valoresDe(e, { asignatura: asignatura(asigId)?.nombre || '', trimestre: ORD[t - 1], promedio: f2(r?.p), notas });
   const asunto = llenar(tp?.asunto || 'Aviso de bajo rendimiento académico - {estudiante} ({curso})', v);
   const cuerpo = llenar(tp?.cuerpo || 'Su representado/a {estudiante} registra un promedio de {promedio}/10 en {asignatura} ({trimestre} trimestre).\n\n{notas}\n\n{firma}', v);
@@ -931,7 +1003,7 @@ function programarAlerta(estId, a, t) {
   }, 2500);
 }
 
-const PRO_ITEMS = ['Calificaciones por trimestre, con evaluación formativa y sumativa', 'Plantilla de notas en Excel para descargar y subir', 'Estudiantes en riesgo y aviso de bajo rendimiento al representante (correo y WhatsApp)', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas', 'Crear tus propios tipos de comunicado', 'PDF de novedades de todos los estudiantes de una vez, uno por página', 'Más correos por día'];
+const PRO_ITEMS = ['Calificaciones según el instructivo 2026: parciales, sumativas del período, mejoras y supletorio', 'Plantilla de notas en Excel para descargar y subir', 'Estudiantes en riesgo y aviso de bajo rendimiento al representante (correo y WhatsApp)', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas', 'Crear tus propios tipos de comunicado', 'PDF de novedades de todos los estudiantes de una vez, uno por página', 'Más correos por día'];
 const MOD_INFO = {
   calificaciones: { titulo: 'Calificaciones es parte del Plan Pro' },
   tipos: { titulo: 'Crear nuevos tipos de comunicado es parte del Plan Pro' },
@@ -1396,45 +1468,147 @@ function vNotas() {
     cargarNotas(U.nCurso).then(() => U.tab === 'notas' && vNotas()).catch(() => {});
     return;
   }
-  const c = U.nCurso, a = U.nAsig, t = U.nTri, ests = estDe(c), acts = actsDe(c, a, t);
-  const F = acts.filter(x => x.tipo === 'formativa'), S = acts.filter(x => x.tipo === 'sumativa');
-  const cab = x => `<th class="act"><span>${esc(x.nombre)}</span><small>${esc(fechaCorta(x.fecha))}</small><button class="sm x" data-delact="${x.id}" aria-label="Eliminar ${esc(x.nombre)}">${U.armado === 'act' + x.id ? '¿Borrar?' : '✕'}</button></th>`;
-  const celda = (x, e) => `<td><input class="nota" data-act="${x.id}" data-est="${e.id}" inputmode="decimal" value="${f2(nota(c, x.id, e.id))}" aria-label="${esc(x.nombre)} de ${esc(e.nombre)}"></td>`;
-  const p = D.perfil;
-  app.innerHTML = avisoLicencia() + `<div class="notas">
-  <div class="panel side">
+  const c = U.nCurso, a = U.nAsig, t = U.nTri, ests = estDe(c), anual = t === 'A';
+  const p = D.perfil, niv = nivelDe(c), F = formato();
+  const sec = U.naSec || 1;
+  const lado = `<div class="panel side">
    <h2>Calificaciones</h2>
    <div><b class="lbl">Curso / paralelo</b><div class="cursos">${D.cursos.map(x => `<button data-ncurso="${x.id}" aria-pressed="${x.id === c}">${esc(x.nombre)}</button>`).join('')}</div></div>
+   <label>Nivel del curso<select id="n-nivel"><option value="media" ${niv === 'media' ? 'selected' : ''}>Básica Media, Superior o Bachillerato</option><option value="elemental" ${niv === 'elemental' ? 'selected' : ''}>Básica Elemental</option></select></label>
+   <p class="sample" style="margin-top:-6px">${niv === 'elemental' ? 'Nota del trimestre: promedio simple de los dos parciales y de las evaluaciones sumativas del período.' : `Nota del trimestre: formativa ${r2(pesoF() * 100)} % (primer y segundo parcial) y sumativa ${r2(100 - pesoF() * 100)} %.`}</p>
    <label>Asignatura / módulo<select id="n-asig">${D.asignaturas.map(x => `<option value="${x.id}" ${x.id === a ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
-   <div><b class="lbl">Trimestre</b><div class="cursos">${[1, 2, 3].map(n => `<button data-ntri="${n}" aria-pressed="${n === t}">${n}.º</button>`).join('')}</div></div>
-   <form id="f-act" class="grid1">
-    <b class="lbl">Nueva actividad</b>
-    <input id="na-nombre" placeholder="Ej.: Lección 1, Tarea 3, Proyecto" required>
-    <div class="row"><select id="na-tipo" style="flex:1 1 130px"><option value="formativa">Formativa (${r2(pesoF() * 100)} %)</option><option value="sumativa">Sumativa (${r2(100 - pesoF() * 100)} %)</option></select><input type="date" id="na-fecha" value="${iso(new Date())}" style="flex:1 1 150px"></div>
-    <button class="pri">Agregar columna</button>
+   <div><b class="lbl">Trimestre</b><div class="cursos">${[1, 2, 3].map(n => `<button data-ntri="${n}" aria-pressed="${n === t}">${n}.º</button>`).join('')}<button data-ntri="A" aria-pressed="${anual}">Año y supletorio</button></div></div>
+   ${anual ? '' : `<form id="f-act" class="grid1">
+    <b class="lbl">Nuevo insumo</b>
+    <div class="cursos secs">${[1, 2, 'S'].map(k => `<button type="button" data-nasec="${k}" aria-pressed="${String(sec) === String(k)}">${k === 'S' ? 'Sumativas del período' : SEC[k]}</button>`).join('')}</div>
+    <input id="na-nombre" placeholder="${sec === 'S' ? 'Ej.: Proyecto interdisciplinar, Examen' : 'Ej.: Lección 1, Tarea 3, Taller'}" required>
+    ${sec === 'S' ? `<div class="row chips"><button type="button" class="sm" data-nasug="Proyecto interdisciplinar">+ Proyecto interdisciplinar</button><button type="button" class="sm" data-nasug="Examen">+ Examen</button></div>` : ''}
+    <div class="row"><input type="date" id="na-fecha" value="${iso(new Date())}" style="flex:1 1 150px"><button class="pri" style="flex:1 1 130px">Agregar columna</button></div>
    </form>
    <div class="grid1">
     <b class="lbl">Notas desde Excel</b>
     <button type="button" id="n-plantilla">Descargar plantilla de este trimestre</button>
     ${usaWord() ? '<button type="button" id="n-wordzip">Informes en Word de todo el curso (ZIP)</button>' : ''}
     <label class="subir">Subir plantilla con notas<input type="file" id="n-archivo" accept=".xlsx,.xls,.ods,.csv"></label>
-    <p class="sample">La plantilla trae los estudiantes de ${esc(curso(c)?.nombre || '')} y las actividades de ${esc(asignatura(a)?.nombre || '')} (${t}.º trimestre). Llénala y súbela.</p>
-   </div>
+    <p class="sample">La plantilla trae los estudiantes de ${esc(curso(c)?.nombre || '')} y los insumos de ${esc(asignatura(a)?.nombre || '')} (${t}.º trimestre). Llénala y súbela.</p>
+   </div>`}
    <p class="sample">Nota mínima: <b>${f2(umbral())}</b> · Aviso automático: <b>${p.alerta_auto ? 'activado' : 'desactivado'}</b>. Puedes cambiarlo en Mi perfil.</p>
-  </div>
+  </div>`;
+  if (anual) { app.innerHTML = avisoLicencia() + `<div class="notas">${lado}${vistaAnual(c, a, ests)}</div>`; return; }
+  const acts = actsDe(c, a, t), grupos = [1, 2, 'S'].map(k => [k, acts.filter(x => secDe(x) === k)]).filter(([, v]) => v.length);
+  const conF = niv === 'media' && grupos.some(([k]) => k !== 'S');
+  const cab = x => `<th class="act"><span>${esc(x.nombre)}</span><small>${esc(fechaCorta(x.fecha))}</small><button class="sm x" data-delact="${x.id}" aria-label="Eliminar ${esc(x.nombre)}">${U.armado === 'act' + x.id ? '¿Borrar?' : '✕'}</button></th>`;
+  const celda = (x, e) => `<td class="cn"><input class="nota" data-act="${x.id}" data-est="${e.id}" inputmode="decimal" value="${f2(nota(c, x.id, e.id))}" aria-label="${esc(x.nombre)} de ${esc(e.nombre)}">${botonMejora(c, x, e.id)}</td>`;
+  const pcol = k => k === 'S' ? 'ps' : 'pp' + k;
+  const ptxt = k => k === 'S' ? (niv === 'media' ? `Prom. sumativa (${r2(100 - pesoF() * 100)} %)` : 'Prom. sumativas') : `Prom. ${k === 1 ? '1.er' : '2.º'} parcial`;
+  const fila1 = grupos.map(([k, v]) => `<th class="grp g${k}" colspan="${v.length + 1}">${esc(SEC[k])}</th>`).join('') + (conF ? `<th class="grp gF" rowspan="2"><span>Formativa<br>(${r2(pesoF() * 100)} %)</span></th>` : '');
+  const fila2 = grupos.map(([k, v]) => v.map(cab).join('') + `<th class="calc">${ptxt(k)}</th>`).join('');
+  app.innerHTML = avisoLicencia() + `<div class="notas">
+  ${lado}
   <div class="panel">
    <h2>${esc(asignatura(a)?.nombre || '')} · ${esc(curso(c)?.nombre || '')} · ${t}.º trimestre</h2>
    ${vistaNotasArchivo()}
-   ${acts.length ? `<div class="scroll cuadro"><table class="tnotas"><thead><tr><th class="fijo">Estudiante</th>${F.map(cab).join('')}${F.length ? '<th class="calc">Prom. formativa</th>' : ''}${S.map(cab).join('')}${S.length ? '<th class="calc">Prom. sumativa</th>' : ''}<th class="calc">Nota trimestre</th><th></th></tr></thead><tbody>
-   ${ests.map(e => `<tr data-fila="${e.id}"><td class="fijo">${esc(e.nombre)}</td>${F.map(x => celda(x, e)).join('')}${F.length ? `<td class="calc" data-pf="${e.id}"></td>` : ''}${S.map(x => celda(x, e)).join('')}${S.length ? `<td class="calc" data-ps="${e.id}"></td>` : ''}<td class="calc fuerte" data-pt="${e.id}"></td><td><button class="sm" data-informe="${e.id}">Informe</button></td></tr>`).join('')}
+   ${panelMejora()}
+   ${acts.length ? `<div class="scroll cuadro"><table class="tnotas"><thead><tr><th class="fijo" rowspan="2">Estudiante</th>${fila1}<th class="calc" rowspan="2">Nota trimestre</th><th class="calc" rowspan="2">Escala</th><th rowspan="2"></th></tr><tr>${fila2}</tr></thead><tbody>
+   ${ests.map(e => `<tr data-fila="${e.id}"><td class="fijo">${esc(e.nombre)}</td>${grupos.map(([k, v]) => v.map(x => celda(x, e)).join('') + `<td class="calc" data-${pcol(k)}="${e.id}"></td>`).join('')}${conF ? `<td class="calc" data-pf="${e.id}"></td>` : ''}<td class="calc fuerte" data-pt="${e.id}"></td><td class="calc letra" data-pl="${e.id}"></td><td><button class="sm" data-informe="${e.id}">Informe</button></td></tr>`).join('')}
    </tbody></table></div>
-   <p class="sample">Escribe la nota y pasa a la siguiente con Enter. Se guarda sola. En rojo, los promedios menores a ${f2(umbral())}.</p>`
-   : `<p class="vacio">Aún no hay actividades en este trimestre. Agrega la primera columna a la izquierda (por ejemplo, «Lección 1»).</p>`}
+   <p class="sample">Escribe la nota y pasa a la siguiente con Enter. Se guarda sola. Promedios truncados a dos decimales, sin redondeo. En rojo, los menores a ${f2(umbral())}. El botón <b>+</b> junto a una nota sumativa registra la <b>mejora directa</b> (7,00 a 8,99, tope 9,00) o la <b>mejora con refuerzo pedagógico</b> (hasta 6,99, tope 7,00)${p.mejora_formativa ? '; en las formativas, la mejora de tu MIEE' : ''}.</p>`
+   : `<p class="vacio">Aún no hay insumos en este trimestre. Agrega el primero a la izquierda: elige <b>Primer parcial</b>, <b>Segundo parcial</b> o <b>Sumativas del período</b> y escribe su nombre (por ejemplo, «Lección 1»).</p>`}
   </div>
   <div class="panel riesgo" id="riesgo"></div>
   </div>`;
+  const tr1 = app.querySelector('.tnotas thead tr'); if (tr1) tr1.closest('table').style.setProperty('--h1', tr1.getBoundingClientRect().height + 'px');
   ests.forEach(e => pintarFila(e.id));
   pintarRiesgo();
+  if (U.mejAbierta) $('mej-nota')?.focus();
+}
+
+// Botón de mejora junto a cada nota (solo si corresponde según el instructivo)
+function botonMejora(c, x, estId) {
+  const n = nota(c, x.id, estId), mj = mejoraDe(c, x.id, estId);
+  if (mj) return `<button class="mejb on" data-mej="${x.id}|${estId}" title="${esc(MEJ[mj.tipo]?.nombre || 'Mejora')}: ${f2(mj.m)}">↑ ${f2(notaEfectiva(n, mj))}</button>`;
+  const tm = tipoMejora(x, n);
+  return tm ? `<button class="mejb" data-mej="${x.id}|${estId}" title="Registrar ${esc(MEJ[tm].nombre.toLowerCase())}" aria-label="Registrar ${esc(MEJ[tm].nombre.toLowerCase())}">+</button>` : '';
+}
+function panelMejora() {
+  if (!U.mejAbierta) return '';
+  const [actId, estId] = U.mejAbierta.split('|'), c = U.nCurso, x = D.actividades.find(v => v.id === actId), e = estudiante(estId);
+  if (!x || !e) { U.mejAbierta = null; return ''; }
+  const n = nota(c, actId, estId), mj = mejoraDe(c, actId, estId), tipo = mj?.tipo || tipoMejora(x, n);
+  if (n == null || !tipo) { U.mejAbierta = null; return ''; }
+  const M = MEJ[tipo], u = usoMejoras(c, estId, x.asignatura_id, tipo, U.mejAbierta);
+  const agotado = !mj && M.lim && (u.asig >= M.lim[0] || u.anio >= M.lim[1]);
+  const regla = tipo === 'directa' ? 'Para notas de 7,00 a 8,99. La nueva nota es el promedio de ambas, con un máximo de 9,00.'
+    : tipo === 'refuerzo' ? 'Para notas de 0,01 a 6,99, después del refuerzo pedagógico. La nueva nota es el promedio de ambas, con un máximo de 7,00.'
+    : 'Según el Modelo Institucional de Evaluación Educativa (MIEE) de tu institución. La nueva nota es el promedio de ambas.';
+  return `<div class="panel mejpanel" id="mejpanel">
+   <h3>${esc(M.nombre)}</h3>
+   <p style="margin:0"><b>${esc(e.nombre)}</b> · ${esc(x.nombre)} · nota original <b>${f2(n)}</b></p>
+   <p class="sample" style="margin:0">${regla} Si la nota no sube, se mantiene la original.</p>
+   ${M.lim ? `<p class="sample" style="margin:0">Oportunidades usadas: <b>${u.asig + (mj ? 1 : 0)} de ${M.lim[0]}</b> en ${esc(asignatura(x.asignatura_id)?.nombre || 'la asignatura')} · <b>${u.anio + (mj ? 1 : 0)} de ${M.lim[1]}</b> en el año lectivo.</p>` : ''}
+   ${agotado ? `<p class="nota">Este estudiante ya usó ${u.asig >= M.lim[0] ? 'la' + (M.lim[0] > 1 ? 's' : '') + ' oportunidad' + (M.lim[0] > 1 ? 'es' : '') + ' de esta asignatura' : 'las ' + M.lim[1] + ' oportunidades del año'} para la ${esc(M.nombre.toLowerCase())}.</p>` : `
+   <div class="row"><label style="flex:1 1 160px">Nota de la mejora<input id="mej-nota" inputmode="decimal" value="${mj ? f2(mj.m) : ''}" placeholder="0,00 a 10,00"></label>
+    <div style="flex:1 1 160px"><b class="lbl">Nota final del insumo</b><div class="mejres" id="mej-res">${f2(notaEfectiva(n, mj))}</div></div></div>`}
+   <div class="row">${agotado ? '' : `<button class="pri" id="mej-guardar" data-tipo="${tipo}">Guardar mejora</button>`}${mj ? '<button id="mej-quitar">Quitar mejora</button>' : ''}<button id="mej-cerrar">Cerrar</button></div>
+  </div>`;
+}
+async function guardarMejora(quitar) {
+  const [actId, estId] = U.mejAbierta.split('|'), c = U.nCurso, n = nota(c, actId, estId), x = D.actividades.find(v => v.id === actId);
+  const k = actId + '|' + estId, tipo = mejoraDe(c, actId, estId)?.tipo || tipoMejora(x, n);
+  let m = null;
+  if (!quitar) {
+    m = Number(String($('mej-nota')?.value || '').trim().replace(',', '.'));
+    if (!$('mej-nota')?.value.trim() || !isFinite(m) || m < 0 || m > 10) { toast('Escribe la nota de la mejora (de 0 a 10)'); $('mej-nota')?.focus(); return; }
+    m = r2(m);
+  }
+  try { await q(sb.from('calificaciones').update({ mejora: m, mejora_tipo: quitar ? null : tipo }).eq('actividad_id', actId).eq('estudiante_id', estId)); }
+  catch (err) { toast(/mejora/i.test(String(err?.message)) ? 'Falta actualizar la base de datos: ejecuta supabase/12_instructivo_2026.sql en Supabase.' : errorTxt(err)); return; }
+  if (quitar) D.mej[c].delete(k); else D.mej[c].set(k, { m, tipo });
+  U.mejAbierta = null; toast(quitar ? 'Mejora quitada' : '✓ Mejora guardada'); vNotas();
+  programarAlerta(estId, U.nAsig, U.nTri);
+}
+
+// Vista del año: promedio de los tres trimestres, supletorio, nota final y estado
+function vistaAnual(c, a, ests) {
+  const niv = nivelDe(c), F = formato();
+  const filas = ests.map(e => ({ e, ts: [1, 2, 3].map(t => promTri(c, a, t, e.id)?.p ?? null), r: finalAsig(c, a, e.id) }));
+  const cuenta = k => filas.filter(f => f.r?.estado === k).length;
+  const celdaT = v => `<td class="calc ${v != null && v < umbral() ? 'bajo' : ''}">${v == null ? '—' : f2(v)}</td>`;
+  return `<div class="panel">
+   <h2>${esc(asignatura(a)?.nombre || '')} · ${esc(curso(c)?.nombre || '')} · año lectivo</h2>
+   <p class="sample" style="margin:0">Promedio final: promedio simple de los tres trimestres, truncado a dos decimales. ${niv === 'media' ? 'Con un promedio final de 4,01 a 6,99 el estudiante rinde la <b>evaluación supletoria</b>; si obtiene 7,00 o más, su nota final se registra como 7,00.' : 'En Básica Elemental no hay evaluación supletoria.'}</p>
+   ${filas.some(f => f.r) ? `<p style="margin:0">Aprueban: <b>${cuenta('aprobado')}</b>${niv === 'media' ? ` · Rinden supletorio: <b>${cuenta('supletorio')}</b>` : ''} · No alcanzan: <b>${cuenta('noaprueba')}</b>${cuenta('curso') ? ` · Año en curso: <b>${cuenta('curso')}</b>` : ''}</p>` : ''}
+   <div class="scroll cuadro"><table class="tnotas"><thead><tr><th class="fijo">Estudiante</th><th class="calc">1.er trim.</th><th class="calc">2.º trim.</th><th class="calc">3.er trim.</th><th class="calc">Promedio final</th>${niv === 'media' ? '<th class="calc">Supletorio</th>' : ''}<th class="calc">Nota final</th><th class="calc">Escala</th><th>Estado</th><th></th></tr></thead><tbody>
+   ${filas.map(({ e, ts, r }) => `<tr><td class="fijo">${esc(e.nombre)}</td>${ts.map(celdaT).join('')}${celdaT(r?.an)}
+    ${niv === 'media' ? `<td class="cn">${r?.puedeSup ? `<input class="nota sup" data-sup="${e.id}" inputmode="decimal" value="${f2(r.sup)}" aria-label="Supletorio de ${esc(e.nombre)}">` : '<span class="sample">—</span>'}</td>` : ''}
+    ${celdaT(r?.fin)}<td class="calc letra">${r ? esc(cualitativa(r.fin, F)?.sigla || '') : ''}</td>
+    <td>${r ? `<span class="estado ${r.estado === 'aprobado' ? 'si' : r.estado === 'curso' ? '' : 'no'}">${ESTADO[r.estado]}</span>` : '—'}</td>
+    <td><button class="sm" data-informe="${e.id}">Informe</button></td></tr>`).join('')}
+   </tbody></table></div>
+   <p class="sample">«Año en curso»: aún faltan notas de algún trimestre. El supletorio solo se habilita cuando el promedio final está entre 4,01 y 6,99.</p>
+  </div>`;
+}
+async function guardarSupletorio(el) {
+  const c = U.nCurso, a = U.nAsig, estId = el.dataset.sup, txt = el.value.trim().replace(',', '.'), antes = supDe(c, a, estId);
+  try {
+    if (!txt) { if (antes == null) return; await q(sb.from('supletorios').delete().eq('estudiante_id', estId).eq('asignatura_id', a)); D.sup[c].delete(a + '|' + estId); }
+    else {
+      const v = Number(txt);
+      if (!isFinite(v) || v < 0 || v > 10) { toast('La nota debe estar entre 0 y 10'); el.value = f2(antes); return; }
+      await q(sb.from('supletorios').upsert({ estudiante_id: estId, asignatura_id: a, nota: r2(v) }, { onConflict: 'estudiante_id,asignatura_id' }));
+      D.sup[c].set(a + '|' + estId, r2(v));
+    }
+  } catch (err) { toast(/supletorio/i.test(String(err?.message)) ? 'Falta actualizar la base de datos: ejecuta supabase/12_instructivo_2026.sql en Supabase.' : errorTxt(err)); el.value = f2(antes); return; }
+  vNotas();
+}
+// Inserta insumos; si la base aún no tiene la columna «parcial», los guarda sin ella
+async function insertarActs(filas) {
+  try { return await q(sb.from('actividades').insert(filas).select()); }
+  catch (err) {
+    if (!/parcial/i.test(String(err?.message))) throw err;
+    toast('Para separar el primer y segundo parcial, ejecuta supabase/12_instructivo_2026.sql en Supabase.');
+    return await q(sb.from('actividades').insert(filas.map(({ parcial, ...r }) => r)).select());
+  }
 }
 
 // ---------- NOTAS DESDE EXCEL ----------
@@ -1454,8 +1628,9 @@ async function descargarPlantillaNotas() {
   const c = U.nCurso, a = U.nAsig, t = U.nTri, ests = estDe(c);
   let acts = actsDe(c, a, t);
   const ejemplo = !acts.length;
-  const cols = ejemplo ? [{ nombre: 'Lección 1', tipo: 'formativa' }, { nombre: 'Tarea 1', tipo: 'formativa' }, { nombre: 'Prueba', tipo: 'sumativa' }] : acts;
-  const filas = [['Estudiante', ...cols.map(x => x.nombre)], ['Tipo (formativa o sumativa)', ...cols.map(x => x.tipo)],
+  const cols = ejemplo ? [{ nombre: 'Lección 1', tipo: 'formativa', parcial: 1 }, { nombre: 'Tarea 1', tipo: 'formativa', parcial: 2 }, { nombre: 'Proyecto interdisciplinar', tipo: 'sumativa' }, { nombre: 'Examen', tipo: 'sumativa' }] : acts;
+  const tipoTxt = x => secDe(x) === 'S' ? 'sumativa' : 'parcial ' + secDe(x);
+  const filas = [['Estudiante', ...cols.map(x => x.nombre)], ['Tipo (parcial 1, parcial 2 o sumativa)', ...cols.map(tipoTxt)],
     ...ests.map(e => [e.nombre, ...cols.map(x => ejemplo ? '' : (nota(c, x.id, e.id) ?? ''))])];
   const ws = XLSX.utils.aoa_to_sheet(filas);
   ws['!cols'] = [{ wch: 42 }, ...cols.map(() => ({ wch: 14 }))];
@@ -1465,7 +1640,7 @@ async function descargarPlantillaNotas() {
     [`Curso: ${curso(c)?.nombre || ''} · Asignatura: ${asignatura(a)?.nombre || ''} · ${t}.º trimestre`], [''],
     ['1. Escribe las notas (de 0 a 10) debajo de cada actividad. Puedes usar coma o punto para los decimales.'],
     ['2. No cambies los nombres de los estudiantes: así ZauLink los reconoce.'],
-    ['3. Para agregar una actividad, escribe su nombre en la fila 1 de una columna nueva y en la fila 2 escribe «formativa» o «sumativa».'],
+    ['3. Para agregar un insumo, escribe su nombre en la fila 1 de una columna nueva y en la fila 2 escribe «parcial 1», «parcial 2» o «sumativa» (evaluaciones sumativas del período académico: proyecto interdisciplinar, examen…).'],
     ['4. Las casillas vacías no se cambian. Si una actividad ya existe en ZauLink, su nota se actualiza.'],
     ['5. Guarda el archivo y súbelo en ZauLink → Calificaciones → «Subir plantilla con notas».'],
   ]);
@@ -1489,7 +1664,8 @@ function leerNotas(filas) {
     if (j <= colE || !nombre || ignorar.test(norm(nombre))) return;
     const tt = norm(filaTipo?.[j] || '') + ' ' + norm(nombre);
     const tipo = /sumativ|\[s\]|\(s\)/.test(tt) ? 'sumativa' : 'formativa';
-    actsArch.push({ col: j, nombre: nombre.replace(/\s*[\[(][fs][\])]\s*$/i, '').trim(), tipo });
+    const parcial = tipo === 'sumativa' ? null : /parcial\s*2|segundo|\b2\b|\bp2\b/.test(norm(filaTipo?.[j] || '')) ? 2 : 1;
+    actsArch.push({ col: j, nombre: nombre.replace(/\s*[\[(][fs][\])]\s*$/i, '').trim(), tipo, parcial });
   });
   const porNombre = new Map(estDe(U.nCurso).map(e => [norm(e.nombre), e]));
   const existentes = actsDe(U.nCurso, U.nAsig, U.nTri);
@@ -1519,7 +1695,7 @@ function vistaNotasArchivo() {
    <b>${esc(A.nombre)}</b>
    ${hojas.length > 1 ? `<label>Hoja del archivo<select id="n-hoja">${hojas.map(h => `<option ${h === A.hoja ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select></label>` : ''}
    ${r.error ? `<p class="nota">${esc(r.error)}</p>` : `
-   <p style="margin:0">Se van a guardar <b>${r.notas.length} notas</b> en ${r.acts.length} actividad${r.acts.length === 1 ? '' : 'es'} de <b>${esc(asignatura(U.nAsig)?.nombre || '')}</b>, ${U.nTri}.º trimestre${nuevas.length ? ` (nuevas: ${nuevas.map(x => esc(x.nombre) + ' · ' + x.tipo).join(', ')})` : ''}.</p>
+   <p style="margin:0">Se van a guardar <b>${r.notas.length} notas</b> en ${r.acts.length} actividad${r.acts.length === 1 ? '' : 'es'} de <b>${esc(asignatura(U.nAsig)?.nombre || '')}</b>, ${U.nTri}.º trimestre${nuevas.length ? ` (nuevas: ${nuevas.map(x => esc(x.nombre) + ' · ' + SEC_CORTO[secDe(x)]).join(', ')})` : ''}.</p>
    ${r.noEncontrados.length ? `<p class="nota">No encontré en ${esc(curso(U.nCurso)?.nombre || 'el curso')} a: ${r.noEncontrados.slice(0, 8).map(esc).join(', ')}${r.noEncontrados.length > 8 ? '…' : ''}. Sus notas no se guardarán; revisa que el nombre sea igual al de la nómina.</p>` : ''}
    ${r.invalidas.length ? `<p class="nota">Notas que no son válidas (deben estar entre 0 y 10) y no se guardarán: ${r.invalidas.slice(0, 6).map(esc).join('; ')}${r.invalidas.length > 6 ? '…' : ''}</p>` : ''}
    <div class="row"><button class="pri" id="n-importar" ${r.notas.length && licenciaOk() ? '' : 'disabled'}>Guardar ${r.notas.length} notas</button><button id="n-cancelar">Cancelar</button></div>`}
@@ -1531,7 +1707,7 @@ async function importarNotas() {
   const nuevas = r.acts.filter(x => !x.existente && r.notas.some(n => r.acts[n.k] === x));
   if (nuevas.length) {
     const base = actsDe(c, U.nAsig, U.nTri).length;
-    const creadas = await q(sb.from('actividades').insert(nuevas.map((x, i) => ({ curso_id: c, asignatura_id: U.nAsig, trimestre: U.nTri, tipo: x.tipo, nombre: x.nombre, fecha: iso(new Date()), orden: base + i + 1 }))).select());
+    const creadas = await insertarActs(nuevas.map((x, i) => ({ curso_id: c, asignatura_id: U.nAsig, trimestre: U.nTri, tipo: x.tipo, parcial: x.parcial, nombre: x.nombre, fecha: iso(new Date()), orden: base + i + 1 })));
     D.actividades.push(...creadas);
     nuevas.forEach((x, i) => { x.existente = creadas[i]; });
   }
@@ -1548,6 +1724,13 @@ function pintarFila(estId) {
   const r = promTri(U.nCurso, U.nAsig, U.nTri, estId), bajo = v => v != null && v < umbral();
   const set = (sel, v) => { const el = app.querySelector(sel); if (el) { el.textContent = f2(v); el.classList.toggle('bajo', bajo(v)); } };
   set(`[data-pf="${estId}"]`, r?.F); set(`[data-ps="${estId}"]`, r?.S); set(`[data-pt="${estId}"]`, r?.p);
+  set(`[data-pp1="${estId}"]`, r?.P1); set(`[data-pp2="${estId}"]`, r?.P2);
+  const l = app.querySelector(`[data-pl="${estId}"]`); if (l) l.textContent = r ? cualitativa(r.p, formato())?.sigla || '' : '';
+  // Botones de mejora de la fila (dependen de la nota original)
+  app.querySelectorAll(`tr[data-fila="${estId}"] input.nota`).forEach(inp => {
+    const x = D.actividades.find(v => v.id === inp.dataset.act); if (!x) return;
+    inp.nextElementSibling?.remove(); inp.insertAdjacentHTML('afterend', botonMejora(U.nCurso, x, estId));
+  });
 }
 
 function pintarRiesgo() {
@@ -1571,7 +1754,7 @@ async function guardarNota(el) {
   const antes = nota(c, actId, estId);
   if (txt === '') {
     if (antes == null) return;
-    try { await q(sb.from('calificaciones').delete().eq('actividad_id', actId).eq('estudiante_id', estId)); D.notas[c].delete(actId + '|' + estId); marcar(el, true); }
+    try { await q(sb.from('calificaciones').delete().eq('actividad_id', actId).eq('estudiante_id', estId)); D.notas[c].delete(actId + '|' + estId); D.mej[c]?.delete(actId + '|' + estId); marcar(el, true); }
     catch { el.value = f2(antes); }
   } else {
     const v = Number(txt);
@@ -1596,6 +1779,19 @@ async function abrirInforme(estId) {
   render(); scrollTo(0, 0);
 }
 // ---------- FORMATO DEL INFORME (cada docente define el suyo) ----------
+// Escala cualitativa del Instructivo de evaluación estudiantil 2026 (Básica Elemental a Bachillerato)
+const ESCALA_2026 = () => [
+  { min: 10, sigla: 'A+', texto: 'Destreza o aprendizaje alcanzado' },
+  { min: 9, sigla: 'A-', texto: 'Destreza o aprendizaje alcanzado' },
+  { min: 8, sigla: 'B+', texto: 'Alcanza los aprendizajes' },
+  { min: 7, sigla: 'B-', texto: 'Alcanza los aprendizajes' },
+  { min: 6, sigla: 'C+', texto: 'Está próximo a alcanzar los aprendizajes' },
+  { min: 5, sigla: 'C-', texto: 'Está próximo a alcanzar los aprendizajes' },
+  { min: 4.01, sigla: 'D+', texto: 'Está próximo a alcanzar los aprendizajes' },
+  { min: 3, sigla: 'D-', texto: 'No alcanza los aprendizajes' },
+  { min: 2, sigla: 'E+', texto: 'No alcanza los aprendizajes' },
+  { min: 0, sigla: 'E-', texto: 'No alcanza los aprendizajes' },
+];
 const FORMATO_BASE = () => ({
   titulo: 'Informe académico',
   periodo: '',
@@ -1604,19 +1800,16 @@ const FORMATO_BASE = () => ({
   intro: '',
   cierre: '',
   mostrar: { cualitativa: true, detalle: true, comunicados: true, observaciones: true, metodo: true, marca: true },
-  escala: [
-    { min: 9, sigla: 'DAR', texto: 'Domina los aprendizajes requeridos' },
-    { min: 7, sigla: 'AAR', texto: 'Alcanza los aprendizajes requeridos' },
-    { min: 4.01, sigla: 'PAAR', texto: 'Está próximo a alcanzar los aprendizajes requeridos' },
-    { min: 0, sigla: 'NAAR', texto: 'No alcanza los aprendizajes requeridos' },
-  ],
+  escala: ESCALA_2026(),
   firmas: [{ nombre: '{docente}', cargo: 'Docente' }, { nombre: '', cargo: 'Representante legal' }],
 });
-const MOSTRAR = { cualitativa: 'Escala cualitativa (DAR, AAR…)', detalle: 'Detalle de actividades', comunicados: 'Comunicados enviados', observaciones: 'Observaciones', metodo: 'Nota sobre cómo se calcula', marca: 'Marca ZauLink' };
+const MOSTRAR = { cualitativa: 'Escala cualitativa (A+, B-…)', detalle: 'Detalle de actividades', comunicados: 'Comunicados enviados', observaciones: 'Observaciones', metodo: 'Nota sobre cómo se calcula', marca: 'Marca ZauLink' };
 const VARS_INF = ['estudiante', 'curso', 'representante', 'docente', 'institucion', 'periodo', 'fecha_emision'];
 function mezclarFormato(f) {
   const b = FORMATO_BASE(); f = f || {};
-  return { ...b, ...f, mostrar: { ...b.mostrar, ...(f.mostrar || {}) }, escala: Array.isArray(f.escala) && f.escala.length ? f.escala : b.escala, firmas: Array.isArray(f.firmas) ? f.firmas : b.firmas };
+  // La escala anterior de ZauLink (DAR, AAR, PAAR, NAAR) se cambia sola por la del instructivo 2026
+  const vieja = Array.isArray(f.escala) && f.escala.map(x => x.sigla).join() === 'DAR,AAR,PAAR,NAAR';
+  return { ...b, ...f, mostrar: { ...b.mostrar, ...(f.mostrar || {}) }, escala: Array.isArray(f.escala) && f.escala.length && !vieja ? f.escala : b.escala, firmas: Array.isArray(f.firmas) ? f.firmas : b.firmas };
 }
 const formato = () => mezclarFormato(D.perfil?.formato_informe);
 const cualitativa = (v, F) => v == null ? null : [...F.escala].sort((a, b) => Number(b.min) - Number(a.min)).find(x => v >= Number(x.min)) || null;
@@ -1625,11 +1818,11 @@ const cualitativa = (v, F) => v == null ? null : [...F.escala].sort((a, b) => Nu
 function datosInforme(e) {
   const c = e.curso_id;
   return {
-    estudiante: e.nombre, representante: e.representante || '', curso: curso(c)?.nombre || '',
-    filas: asigsDelCurso(c).map(a => ({
-      nombre: a.nombre, ts: [1, 2, 3].map(t => promTri(c, a.id, t, e.id)?.p ?? null), an: promAnual(c, a.id, e.id),
-      det: [1, 2, 3].map(t => ({ t, r: promTri(c, a.id, t, e.id) })).filter(x => x.r).map(({ t, r }) => ({ t, p: r.p, notas: r.notas.map(([x, v]) => ({ nombre: x.nombre, tipo: x.tipo, fecha: x.fecha, v })) })),
-    })),
+    estudiante: e.nombre, representante: e.representante || '', curso: curso(c)?.nombre || '', nivel: nivelDe(c),
+    filas: asigsDelCurso(c).map(a => { const fa = finalAsig(c, a.id, e.id); return {
+      nombre: a.nombre, ts: [1, 2, 3].map(t => promTri(c, a.id, t, e.id)?.p ?? null), an: fa?.fin ?? null, sup: fa?.sup ?? null, estado: fa?.estado || '',
+      det: [1, 2, 3].map(t => ({ t, r: promTri(c, a.id, t, e.id) })).filter(x => x.r).map(({ t, r }) => ({ t, p: r.p, notas: r.notas.map(([x, v]) => ({ nombre: x.nombre, tipo: SEC_CORTO[secDe(x)] + (mejoraDe(c, x.id, e.id) ? ', con mejora' : ''), fecha: x.fecha, v })) })),
+    }; }),
     coms: D.coms.filter(x => x.estudiante_id === e.id).map(h => ({ nombre: tipo(h.tipo_id)?.nombre || h.tipo_nombre || 'Comunicado', canal: h.canal, creado: h.creado })),
   };
 }
@@ -1646,6 +1839,12 @@ function varsInforme(d, F) {
   return { estudiante: d.estudiante, curso: d.curso, representante: d.representante || 'Representante legal', docente: p.nombre || '', institucion: p.institucion || '', periodo: F.periodo || '', fecha_emision: fechaLarga() };
 }
 const multilinea = s => esc(s).replace(/\n/g, '<br>');
+// Leyenda de la escala agrupada por descripción: «A+ · A- Destreza o aprendizaje alcanzado (desde 9,00)»
+function leyendaEscala(F) {
+  const g = [];
+  [...F.escala].sort((a, b) => Number(b.min) - Number(a.min)).forEach(x => { const u = g[g.length - 1]; if (u && u.texto === x.texto) { u.siglas.push(x.sigla); u.min = x.min; } else g.push({ texto: x.texto, siglas: [x.sigla], min: x.min }); });
+  return g.map(x => `<b>${x.siglas.map(esc).join(' · ')}</b> ${esc(x.texto)} (desde ${f2(Number(x.min))})`).join(' · ');
+}
 
 function htmlInforme(d, F, opciones = {}) {
   const p = D.perfil, v = varsInforme(d, F), M = F.mostrar;
@@ -1669,8 +1868,9 @@ function htmlInforme(d, F, opciones = {}) {
    ${d.filas.length ? `<div class="scroll"><table><thead><tr><th>Asignatura</th><th>1.º trim.</th><th>2.º trim.</th><th>3.º trim.</th><th>Promedio</th>${M.cualitativa ? '<th>Escala</th>' : ''}<th>Estado</th></tr></thead><tbody>
    ${d.filas.map(f => `<tr><td>${esc(f.nombre)}</td>${f.ts.map(celda).join('')}${celda(f.an)}${M.cualitativa ? `<td>${cual(f.an)}</td>` : ''}<td>${f.an == null ? '—' : f.an < umbral() ? '<span class="estado no">En riesgo</span>' : '<span class="estado si">Alcanza</span>'}</td></tr>`).join('')}
    </tbody></table></div>
-   ${M.cualitativa ? `<p class="sample inf-escala">${[...F.escala].sort((a, b) => Number(b.min) - Number(a.min)).map(x => `<b>${esc(x.sigla)}</b> ${esc(x.texto)} (desde ${f2(Number(x.min))})`).join(' · ')}</p>` : ''}
-   ${M.metodo ? `<p class="sample">Nota trimestral: formativa ${r2(pesoF() * 100)} % y sumativa ${r2(100 - pesoF() * 100)} %. Promedio: media de los trimestres con notas. Nota mínima: ${f2(umbral())}/10.</p>` : ''}
+   ${M.cualitativa ? `<p class="sample inf-escala">${leyendaEscala(F)}</p>` : ''}
+   ${d.filas.some(f => f.sup != null) ? `<p class="sample">Incluye evaluación supletoria: ${d.filas.filter(f => f.sup != null).map(f => `${esc(f.nombre)} (${f2(f.sup)})`).join(', ')}. Con 7,00 o más en la supletoria, la nota final se registra como 7,00.</p>` : ''}
+   ${M.metodo ? `<p class="sample">${d.nivel === 'elemental' ? 'Nota trimestral: promedio simple del primer parcial, segundo parcial y evaluaciones sumativas del período académico.' : `Nota trimestral: evaluación formativa (primer y segundo parcial) ${r2(pesoF() * 100)} % y evaluaciones sumativas del período académico ${r2(100 - pesoF() * 100)} %.`} Promedio: media de los trimestres con notas. Valores truncados a dos decimales, sin redondeo. Nota mínima: ${f2(umbral())}/10.</p>` : ''}
    ${M.detalle ? d.filas.map(f => f.det.map(x => `<details class="inf-det"><summary>${esc(f.nombre)} · ${x.t}.º trimestre · ${f2(x.p)}</summary><ul>${x.notas.map(n => `<li>${esc(n.nombre)} <small>(${n.tipo}, ${esc(fechaCorta(n.fecha))})</small>: <b>${f2(n.v)}</b></li>`).join('')}</ul></details>`).join('')).join('') : ''}`
    : '<p class="vacio">Aún no hay calificaciones registradas para este curso.</p>'}
    ${M.comunicados ? `<h2>Comunicados enviados al representante (${d.coms.length})</h2>
@@ -1735,7 +1935,7 @@ function vFormatoInforme() {
    <div><b class="lbl">Escala cualitativa (de mayor a menor)</b>
     <table class="mini"><thead><tr><th>Desde</th><th>Sigla</th><th>Descripción</th><th></th></tr></thead><tbody>
     ${F.escala.map((x, i) => `<tr><td><input data-esc="${i}" data-k="min" inputmode="decimal" value="${esc(x.min)}"></td><td><input data-esc="${i}" data-k="sigla" value="${esc(x.sigla)}"></td><td><input data-esc="${i}" data-k="texto" value="${esc(x.texto)}"></td><td><button type="button" class="sm" data-quitaresc="${i}" aria-label="Quitar">✕</button></td></tr>`).join('')}
-    </tbody></table><button type="button" class="sm" data-agregaresc="1">Agregar nivel</button></div>
+    </tbody></table><div class="row"><button type="button" class="sm" data-agregaresc="1">Agregar nivel</button><button type="button" class="sm" data-esc2026="1">Usar la escala del instructivo 2026</button></div></div>
    ${usaWord() ? '' : `
    <div><b class="lbl">Firmas</b>
     ${F.firmas.map((x, i) => `<div class="row firma-fila"><input data-fir="${i}" data-k="nombre" value="${esc(x.nombre)}" placeholder="Nombre (puede ser {docente})"><input data-fir="${i}" data-k="cargo" value="${esc(x.cargo)}" placeholder="Cargo (Docente, Rector…)"><button type="button" class="sm" data-quitarfir="${i}" aria-label="Quitar firma">✕</button></div>`).join('')}
@@ -1917,8 +2117,14 @@ document.addEventListener('click', async ev => {
   if (b.id === 'n-plantilla') { b.disabled = true; try { await descargarPlantillaNotas(); } catch (e) { toast(e.message || 'No se pudo crear la plantilla'); } b.disabled = false; return; }
   if (b.id === 'n-importar') { b.disabled = true; try { await importarNotas(); } catch (e) { toast(errorTxt(e)); b.disabled = false; } return; }
   if (b.id === 'n-cancelar') { U.nArchivo = null; vNotas(); return; }
-  if (d.ncurso) { U.nCurso = d.ncurso; U.nArchivo = null; vNotas(); return; }
-  if (d.ntri) { U.nTri = Number(d.ntri); vNotas(); return; } // el archivo elegido se aplica al trimestre visible
+  if (d.ncurso) { U.nCurso = d.ncurso; U.nArchivo = null; U.mejAbierta = null; vNotas(); return; }
+  if (d.ntri) { U.nTri = d.ntri === 'A' ? 'A' : Number(d.ntri); U.mejAbierta = null; if (U.nTri === 'A') U.nArchivo = null; vNotas(); return; } // el archivo elegido se aplica al trimestre visible
+  if (d.nasec) { U.naSec = d.nasec === 'S' ? 'S' : Number(d.nasec); const v = $('na-nombre')?.value; vNotas(); if ($('na-nombre')) { $('na-nombre').value = v || ''; $('na-nombre').focus(); } return; }
+  if (d.nasug) { const n = $('na-nombre'); if (n) { const ya = actsDe(U.nCurso, U.nAsig, U.nTri).filter(x => norm(x.nombre).startsWith(norm(d.nasug))).length; n.value = d.nasug + (ya ? ' ' + (ya + 1) : ''); n.focus(); } return; }
+  if (d.mej) { U.mejAbierta = U.mejAbierta === d.mej ? null : d.mej; vNotas(); $('mejpanel')?.scrollIntoView({ block: 'nearest' }); return; }
+  if (b.id === 'mej-guardar') { b.disabled = true; await guardarMejora(false); return; }
+  if (b.id === 'mej-quitar') { b.disabled = true; await guardarMejora(true); return; }
+  if (b.id === 'mej-cerrar') { U.mejAbierta = null; vNotas(); return; }
   if (d.delact) {
     if (U.armado !== 'act' + d.delact) { U.armado = 'act' + d.delact; vNotas(); return; }
     await q(sb.from('actividades').delete().eq('id', d.delact));
@@ -2011,10 +2217,11 @@ document.addEventListener('click', async ev => {
     return;
   }
   if (d.plinforme) { U.tab = 'plantillas'; U.plTab = 'informe'; render(); scrollTo(0, 0); return; }
-  if (U.fmt && (d.quitarlogo || d.agregaresc || d.quitaresc || d.agregarfir || d.quitarfir || d.varinf || b.id === 'fmt-base')) {
+  if (U.fmt && (d.quitarlogo || d.agregaresc || d.esc2026 || d.quitaresc || d.agregarfir || d.quitarfir || d.varinf || b.id === 'fmt-base')) {
     const F = U.fmt;
     if (d.quitarlogo) F[d.quitarlogo] = '';
     if (d.agregaresc) F.escala.push({ min: 0, sigla: '', texto: '' });
+    if (d.esc2026) F.escala = ESCALA_2026();
     if (d.quitaresc) F.escala.splice(Number(d.quitaresc), 1);
     if (d.agregarfir) F.firmas.push({ nombre: '', cargo: '' });
     if (d.quitarfir) F.firmas.splice(Number(d.quitarfir), 1);
@@ -2154,7 +2361,8 @@ document.addEventListener('submit', async ev => {
     }
     if (f.id === 'f-act') {
       const nombre = $('na-nombre').value.trim(); if (!nombre) return;
-      const a = await q(sb.from('actividades').insert({ curso_id: U.nCurso, asignatura_id: U.nAsig, trimestre: U.nTri, tipo: $('na-tipo').value, nombre, fecha: $('na-fecha').value || iso(new Date()), orden: actsDe(U.nCurso, U.nAsig, U.nTri).length + 1 }).select().single());
+      const sec = U.naSec || 1;
+      const [a] = await insertarActs([{ curso_id: U.nCurso, asignatura_id: U.nAsig, trimestre: U.nTri, tipo: sec === 'S' ? 'sumativa' : 'formativa', parcial: sec === 'S' ? null : sec, nombre, fecha: $('na-fecha').value || iso(new Date()), orden: actsDe(U.nCurso, U.nAsig, U.nTri).length + 1 }]);
       D.actividades.push(a); vNotas(); app.querySelector(`input.nota[data-act="${a.id}"]`)?.focus(); return;
     }
     if (f.id === 'f-asig') {
@@ -2166,7 +2374,7 @@ document.addEventListener('submit', async ev => {
       const cambios = {}; ['nombre', 'firma', 'institucion', 'lugar', 'correo_respuesta', 'pais'].forEach(k => cambios[k] = $('pf-' + k).value.trim());
       if ($('pf-telefono') && 'telefono' in D.perfil) cambios.telefono = $('pf-telefono').value.trim();
       const num = (k, min, max, def) => { const v = Number(String($('pf-' + k).value).replace(',', '.')); return isFinite(v) && v >= min && v <= max ? v : def; };
-      if ($('pf-umbral')) { cambios.umbral = num('umbral', 1, 10, 7); cambios.peso_formativa = num('peso_formativa', 0, 100, 70); cambios.alerta_min_notas = Math.round(num('alerta_min_notas', 1, 20, 2)); cambios.alerta_auto = $('pf-alerta_auto').checked; }
+      if ($('pf-umbral')) { cambios.umbral = num('umbral', 1, 10, 7); if (!$('pf-peso_formativa').disabled) cambios.peso_formativa = num('peso_formativa', 0, 100, 70); if ($('pf-fiscal')) { cambios.fiscal = $('pf-fiscal').checked; cambios.mejora_formativa = $('pf-mejora_formativa').checked; } cambios.alerta_min_notas = Math.round(num('alerta_min_notas', 1, 20, 2)); cambios.alerta_auto = $('pf-alerta_auto').checked; }
       await q(sb.from('perfiles').update(cambios).eq('id', D.perfil.id)); Object.assign(D.perfil, cambios); toast('Perfil guardado'); render();
     }
     if (f.id === 'f-clave') {
@@ -2183,6 +2391,7 @@ document.addEventListener('submit', async ev => {
 
 document.addEventListener('change', async ev => {
   const el = ev.target, id = el.id;
+  if (id === 'pf-fiscal') { const w = $('pf-peso_formativa'); if (w) { w.disabled = el.checked; if (el.checked) w.value = 70; } return; }
   if (id === 'p-est') { U.estId = el.value || null; U.ultimo = null; U.ver = null; vPanel(); return; }
   if (id === 'p-asig') { U.asig = el.value; vPanel(); return; }
   if (id === 'cpp-est') { U.cpp.fotos = []; U.cpp.est = el.value; U.cpp.edad = el.value ? lsGet('edad_' + el.value) : ''; if (el.value) await cppAutollenar(); vCPP(); return; }
@@ -2215,7 +2424,7 @@ document.addEventListener('change', async ev => {
   if (el.dataset.k && el.dataset.t) { exDe(el.dataset.t)[el.dataset.k] = el.value; vPanel(); return; }
   if (id === 'rep-textos') { U.repTextos = el.checked; return; }
   if (id === 'res-curso') { U.resCurso = el.value; vResumen(); return; }
-  if (id === 'n-asig') { U.nAsig = el.value; vNotas(); return; }
+  if (id === 'n-asig') { U.nAsig = el.value; U.mejAbierta = null; vNotas(); return; }
   if (id === 'w-archivo' && el.files?.[0]) {
     toast('Revisando tu Word…');
     try { await subirWord(el.files[0]); toast('✓ Word guardado. Revisa la vista previa.'); } catch (e) { toast(e.message || 'No se pudo usar ese Word'); }
@@ -2235,7 +2444,14 @@ document.addEventListener('change', async ev => {
     return;
   }
   if (el.dataset?.logo && el.files?.[0]) { try { U.fmt[el.dataset.logo] = await leerLogo(el.files[0]); U.fmtCambios = true; vFormatoInforme(); } catch (e) { toast(e.message); } return; }
+  if (el.dataset?.sup) { guardarSupletorio(el); return; }
   if (el.classList?.contains('nota')) { guardarNota(el); return; }
+  if (id === 'n-nivel') {
+    const cu = curso(U.nCurso), antes = cu?.nivel;
+    try { await q(sb.from('cursos').update({ nivel: el.value }).eq('id', U.nCurso)); cu.nivel = el.value; toast('Nivel del curso guardado'); }
+    catch (err) { toast(/nivel/i.test(String(err?.message)) ? 'Falta actualizar la base de datos: ejecuta supabase/12_instructivo_2026.sql en Supabase.' : errorTxt(err)); if (cu) cu.nivel = antes; }
+    vNotas(); return;
+  }
   if (id === 'c-hoja') { U.archivo.hoja = el.value; vCursos(); return; }
   if (id === 'c-archivo' && el.files[0]) {
     const f = el.files[0];
@@ -2272,13 +2488,21 @@ document.addEventListener('change', async ev => {
 document.addEventListener('keydown', ev => {
   const el = ev.target;
   if (ev.key === 'Enter' && el.dataset?.f && el.closest('table.nomina')) { ev.preventDefault(); el.blur(); return; }
+  if (ev.key === 'Enter' && el.id === 'mej-nota') { ev.preventDefault(); $('mej-guardar')?.click(); return; }
   if (ev.key === 'Enter' && el.classList?.contains('nota')) {
     ev.preventDefault();
-    const sig = el.closest('tr')?.nextElementSibling?.querySelector(`input.nota[data-act="${el.dataset.act}"]`);
+    const sig = el.dataset.sup ? (() => { let tr = el.closest('tr')?.nextElementSibling; while (tr && !tr.querySelector('input.sup')) tr = tr.nextElementSibling; return tr?.querySelector('input.sup'); })()
+      : el.closest('tr')?.nextElementSibling?.querySelector(`input.nota[data-act="${el.dataset.act}"]`);
     if (sig) { sig.focus(); sig.select(); } else el.blur();
   }
 });
 document.addEventListener('input', ev => {
+  if (ev.target.id === 'mej-nota' && U.mejAbierta) {
+    const [actId, estId] = U.mejAbierta.split('|'), n = nota(U.nCurso, actId, estId), x = D.actividades.find(v => v.id === actId);
+    const m = Number(ev.target.value.trim().replace(',', '.')), tipo = mejoraDe(U.nCurso, actId, estId)?.tipo || tipoMejora(x, n);
+    const r = ev.target.value.trim() && isFinite(m) && m >= 0 && m <= 10 ? notaEfectiva(n, { m: r2(m), tipo }) : n;
+    if ($('mej-res')) $('mej-res').textContent = f2(r) + (r === n && ev.target.value.trim() ? ' (se mantiene la original)' : '');
+  }
   const el = ev.target, dd = el.dataset || {};
   if (dd.cpptxt && U.cpp) { (U.cpp.textos = U.cpp.textos || {})[dd.cpptxt] = el.value; return; }
   if (dd.cppfoto != null && U.cpp?.fotos?.[dd.cppfoto]) { U.cpp.fotos[dd.cppfoto].desc = el.value; return; }

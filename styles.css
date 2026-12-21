@@ -124,6 +124,18 @@ td.n.hi{background:var(--mint);color:var(--mintink);font-weight:700}
 input.nota{color:var(--ink);margin:0;font-size:15px;width:64px;min-height:38px;padding:4px 6px;text-align:center;font-variant-numeric:tabular-nums}
 .tnotas td.calc,.tnotas th.calc{text-align:center;background:var(--card);font-variant-numeric:tabular-nums;font-weight:600}
 .tnotas td.fuerte{font-size:15px}
+.tnotas th.grp{text-align:center;font-size:12px;font-weight:700;letter-spacing:.02em;border-bottom:3px solid var(--line);white-space:normal;padding:6px}
+.tnotas th.g1{border-color:#3b82f6;color:#1d4ed8}.tnotas th.g2{border-color:#8b5cf6;color:#6d28d9}.tnotas th.gS{border-color:#f59e0b;color:#b45309}.tnotas th.gF{border-color:#1fbf6b;color:#15803d;vertical-align:bottom}
+.tnotas thead tr:nth-child(2) th{top:var(--h1,34px)}
+.tnotas td.cn{text-align:center;position:relative}
+.tnotas td.letra{font-weight:700;color:var(--ink)}
+.mejb{min-height:22px;padding:0 6px;font-size:11px;line-height:20px;border-radius:999px;margin:2px auto 0;display:block;border:1px dashed var(--line);background:transparent;color:var(--mut,#667)}
+.mejb.on{border:1px solid #1fbf6b;background:#e9f9f0;color:#15803d;font-weight:700}
+.mejpanel{border:2px solid #1fbf6b;background:var(--card);gap:8px}
+.mejpanel h3{margin:0}
+.mejres{font-size:22px;font-weight:700;padding:6px 0}
+.secs button{flex:1 1 auto;font-size:13px}
+.chips{gap:6px}
 .bajo{color:#d12f2f!important;font-weight:700}
 .riesgo .rfila{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:10px}
 .riesgo .rfila small{color:var(--mute)}
