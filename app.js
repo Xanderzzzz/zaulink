@@ -161,7 +161,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 53;
+const VERSION = 54;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -874,10 +874,12 @@ function notaEfectiva(n, mj) {
   const v = Math.min(MEJ[mj.tipo]?.tope ?? 10, r2((n + mj.m) / 2));
   return v > n ? v : n;
 }
-const notaE = (c, x, estId) => notaEfectiva(nota(c, x.id, estId), mejoraDe(c, x.id, estId));
+const notaE = (c, x, estId) => esProyecto(x) ? nota(c, x.id, estId) : notaEfectiva(nota(c, x.id, estId), mejoraDe(c, x.id, estId));
+// El proyecto interdisciplinar no tiene mejora: solo el examen u otro instrumento sumativo
+const esProyecto = x => /interdisciplinar|^proyecto/i.test(String(x.nombre || ''));
 function tipoMejora(x, n) {
   if (n == null) return null;
-  if (x.tipo === 'sumativa') return n >= 7 && n < 9 ? 'directa' : n > 0 && n < 7 ? 'refuerzo' : null;
+  if (x.tipo === 'sumativa') return esProyecto(x) ? null : n >= 7 && n < 9 ? 'directa' : n > 0 && n < 7 ? 'refuerzo' : null;
   return null; // las formativas se refuerzan con un aporte de «Refuerzo pedagógico» en el parcial (Anexo 13)
 }
 // Oportunidades ya usadas por el estudiante (en la asignatura y en todo el año)
@@ -1533,7 +1535,7 @@ function vNotas() {
    ${ests.map(e => `<tr data-fila="${e.id}"><td class="fijo">${esc(e.nombre)}</td>${grupos.map(([k, v]) => v.map(x => celda(x, e)).join('') + `<td class="calc" data-${pcol(k)}="${e.id}"></td>`).join('')}${conF ? `<td class="calc" data-pf="${e.id}"></td>` : ''}<td class="calc fuerte" data-pt="${e.id}"></td><td class="calc letra" data-pl="${e.id}"></td><td><button class="sm" data-informe="${e.id}">Informe</button></td></tr>`).join('')}
    </tbody></table></div>
    <p class="sample">Escribe la nota y pasa a la siguiente con Enter. Se guarda sola. Promedios truncados a dos decimales, sin redondeo. En rojo, los menores a ${f2(umbral())}.</p>
-   <p class="sample">${refModo() === 'insumo' ? `<b>Refuerzo pedagógico por insumo</b>: con «+ Refuerzo» bajo una lección, tarea o taller se agrega su columna de refuerzo; esa nota se promedia con la del insumo${niv === 'media' ? ', hasta 7,00' : ''}. Llénala solo a quienes rindieron el refuerzo. (Se cambia en Mi perfil.)` : `<b>Refuerzo pedagógico</b> (Anexo 13): con «+ Refuerzo pedagógico» se agrega al parcial una columna más; la nota de refuerzo se promedia con los aportes del parcial${niv === 'media' ? ' y la calificación del parcial llega hasta 7,00 (marcada con ↓)' : ''}. Llénala solo a quienes rindieron el refuerzo.`}<br>El botón <b>+</b> junto a una nota sumativa registra la <b>mejora directa</b> (7,00 a 8,99, tope 9,00) o la <b>mejora con refuerzo pedagógico</b> (hasta 6,99, tope 7,00).</p>`
+   <p class="sample">${refModo() === 'insumo' ? `<b>Refuerzo pedagógico por insumo</b>: con «+ Refuerzo» bajo una lección, tarea o taller se agrega su columna de refuerzo; esa nota se promedia con la del insumo${niv === 'media' ? ', hasta 7,00' : ''}. Llénala solo a quienes rindieron el refuerzo. (Se cambia en Mi perfil.)` : `<b>Refuerzo pedagógico</b> (Anexo 13): con «+ Refuerzo pedagógico» se agrega al parcial una columna más; la nota de refuerzo se promedia con los aportes del parcial${niv === 'media' ? ' y la calificación del parcial llega hasta 7,00 (marcada con ↓)' : ''}. Llénala solo a quienes rindieron el refuerzo.`}<br>El botón <b>+</b> junto a la nota del examen registra la <b>mejora directa</b> (7,00 a 8,99, tope 9,00) o la <b>mejora con refuerzo pedagógico</b> (hasta 6,99, tope 7,00). El proyecto interdisciplinar no tiene mejora.</p>`
    : `<p class="vacio">Aún no hay insumos en este trimestre. Agrega el primero a la izquierda: elige <b>Primer parcial</b>, <b>Segundo parcial</b> o <b>Sumativas del período</b> y escribe su nombre (por ejemplo, «Lección 1»).</p>`}
   </div>
   <div class="panel riesgo" id="riesgo"></div>
