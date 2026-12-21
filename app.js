@@ -16,7 +16,6 @@ const fechaCorta = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(
 const diaRapido = k => { const d = new Date(); if (k === 'man') d.setDate(d.getDate() + 1); if (k === 'pas') d.setDate(d.getDate() + 2); if (k === 'lun') d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); return iso(d); };
 const HRS = []; for (let m = 6 * 60; m <= 19 * 60; m += 15) HRS.push(String(m / 60 | 0).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'));
 const HORAS = ['1ra','2da','3ra','4ta','5ta','6ta','7ma','8va'].map(h => h + ' hora clase');
-const TODO_DIA = 'Todo el día';   // falta a toda la jornada (reemplaza a las horas sueltas)
 const CAMPOS = { fecha_reunion: 'Fecha de la reunión', hora_reunion: 'Hora de la reunión', asignatura: 'Asignatura / módulo', horas: 'Horas de clase' };
 const VARS = ['estudiante','representante','curso','fecha_emision','fecha_reunion','hora_reunion','asignatura','horas','lugar','institucion','firma','promedio','trimestre','umbral','notas'];
 // Datos que se piden al enviar: se detectan solos según los datos usados en el asunto o el mensaje
@@ -161,7 +160,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 47;
+const VERSION = 46;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -329,7 +328,7 @@ function fila(t, e) {
   const campos = camposDe(t).filter(k => k !== 'asignatura').map(k => {
     if (k === 'fecha_reunion') return `<div class="fld"><label>Fecha<input type="date" data-t="${t.id}" data-k="fecha_reunion" value="${esc(x.fecha_reunion)}" min="${iso(new Date())}"></label><div class="quick">${[['hoy', 'Hoy'], ['man', 'Mañana'], ['pas', 'Pasado mañana'], ['lun', 'Próx. lunes']].map(([k, l]) => `<button data-dia="${k}" data-t="${t.id}" aria-pressed="${x.fecha_reunion === diaRapido(k)}">${l}</button>`).join('')}</div></div>`;
     if (k === 'hora_reunion') return `<div class="fld"><label>Hora<select data-t="${t.id}" data-k="hora_reunion"><option value="">Elige la hora</option>${HRS.map(h => `<option ${h === x.hora_reunion ? 'selected' : ''}>${h}</option>`).join('')}</select></label></div>`;
-    if (k === 'horas') return `<div class="fld wide"><b>Horas de clase</b><div class="quick">${[...HORAS, TODO_DIA].map(h => `<button data-hora="${h}" data-t="${t.id}" aria-pressed="${x.horas.includes(h)}">${h.replace(' hora clase', '')}</button>`).join('')}</div></div>`;
+    if (k === 'horas') return `<div class="fld wide"><b>Horas de clase</b><div class="quick">${HORAS.map(h => `<button data-hora="${h}" data-t="${t.id}" aria-pressed="${x.horas.includes(h)}">${h.replace(' hora clase', '')}</button>`).join('')}</div></div>`;
     return '';
   }).join('');
   let nota = '';
@@ -1889,12 +1888,7 @@ document.addEventListener('click', async ev => {
   if (d.wa) { if (b.getAttribute('aria-disabled') === 'true') { ev.preventDefault(); return; } registrarWa(tipo(d.wa)); return; }
   if (d.ver) { U.ver = U.ver === d.ver ? null : d.ver; vPanel(); return; }
   if (d.dia && d.t) { exDe(d.t).fecha_reunion = diaRapido(d.dia); vPanel(); return; }
-  if (d.hora && d.t) {
-    const x = exDe(d.t);
-    if (d.hora === TODO_DIA) x.horas = x.horas.includes(TODO_DIA) ? [] : [TODO_DIA];
-    else x.horas = HORAS.filter(h => h === d.hora ? !x.horas.includes(h) : x.horas.includes(h));   // al elegir una hora suelta se quita «Todo el día»
-    vPanel(); return;
-  }
+  if (d.hora && d.t) { const x = exDe(d.t); x.horas = HORAS.filter(h => h === d.hora ? !x.horas.includes(h) : x.horas.includes(h)); vPanel(); return; }
 
   // Calificaciones
   if (b.id === 'n-plantilla') { b.disabled = true; try { await descargarPlantillaNotas(); } catch (e) { toast(e.message || 'No se pudo crear la plantilla'); } b.disabled = false; return; }
