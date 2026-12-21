@@ -343,3 +343,5 @@ label.check input[type=checkbox]{flex:none}
 .refb{min-height:24px;padding:0 8px;font-size:11px;margin-left:6px;border-color:currentColor;background:transparent;color:inherit}
 .tnotas th.act.ref span{color:#15803d}
 .tnotas th.act.ref{background:#f0fbf4}
+.refi{display:block;margin:3px auto 0;min-height:22px;padding:0 6px;font-size:11px;color:#15803d;border-color:#1fbf6b;background:transparent}
+.refres{display:block;font-size:11px;color:#15803d;font-weight:700;margin-top:2px}

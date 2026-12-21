@@ -20,6 +20,8 @@ end $$;
 update public.actividades set parcial = 1 where tipo = 'formativa' and parcial is null;
 -- Columna de refuerzo pedagógico del parcial (Anexo 13: se promedia con los aportes, hasta 7,00)
 alter table public.actividades add column if not exists refuerzo boolean not null default false;
+-- Variante por insumo (según el MIEE): el refuerzo pertenece a una lección, tarea… concreta
+alter table public.actividades add column if not exists refuerzo_de uuid references public.actividades(id) on delete cascade;
 
 -- 2. Nivel del curso: 'elemental' (promedio de parciales) o 'media' (70 % formativa + 30 % sumativa)
 alter table public.cursos add column if not exists nivel text not null default 'media';
@@ -42,6 +44,7 @@ end $$;
 
 -- 4. Ajustes del docente
 alter table public.perfiles add column if not exists fiscal boolean not null default true;            -- 70/30 obligatorio
+alter table public.perfiles add column if not exists refuerzo_modo text not null default 'parcial';  -- 'parcial' (Anexo 13) o 'insumo' (MIEE)
 
 -- 5. Evaluación supletoria (una por estudiante y asignatura en el año)
 create table if not exists public.supletorios (

@@ -161,7 +161,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 52;
+const VERSION = 53;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -748,7 +748,8 @@ function vPerfil() {
    ${modulo('calificaciones') ? `<h2 style="margin-top:8px">Calificaciones</h2>
    <div class="row"><label>Nota mínima (bajo esta nota hay riesgo)<input id="pf-umbral" type="number" min="1" max="10" step="0.01" value="${esc(p.umbral ?? 7)}"></label>
    <label>Peso de la evaluación formativa (%)<input id="pf-peso_formativa" type="number" min="0" max="100" step="1" value="${esc(fiscal() ? 70 : p.peso_formativa ?? 70)}" ${fiscal() ? 'disabled' : ''}></label></div>
-   ${'fiscal' in p ? `<label class="check"><input type="checkbox" id="pf-fiscal" ${fiscal() ? 'checked' : ''}> Institución fiscal: 70 % formativa y 30 % sumativa obligatorio (instructivo 2026). Desmárcalo si trabajas en una particular, municipal o fiscomisional para ajustar el peso.</label>` : '<p class="sample">Para activar las mejoras y el supletorio del instructivo 2026, ejecuta supabase/12_instructivo_2026.sql en Supabase.</p>'}
+   ${'fiscal' in p ? `<label class="check"><input type="checkbox" id="pf-fiscal" ${fiscal() ? 'checked' : ''}> Institución fiscal: 70 % formativa y 30 % sumativa obligatorio (instructivo 2026). Desmárcalo si trabajas en una particular, municipal o fiscomisional para ajustar el peso.</label>
+   ${'refuerzo_modo' in p ? `<label>Refuerzo pedagógico de las formativas<select id="pf-refuerzo_modo"><option value="parcial" ${refModo() === 'parcial' ? 'selected' : ''}>Por parcial: una nota de refuerzo que se promedia con todos los aportes (Anexo 13)</option><option value="insumo" ${refModo() === 'insumo' ? 'selected' : ''}>Por insumo: cada lección, tarea o taller tiene su refuerzo (según el MIEE)</option></select></label>` : ''}` : '<p class="sample">Para activar las mejoras y el supletorio del instructivo 2026, ejecuta supabase/12_instructivo_2026.sql en Supabase.</p>'}
    <label class="check"><input type="checkbox" id="pf-alerta_auto" ${p.alerta_auto !== false ? 'checked' : ''}> Aviso automático de bajo rendimiento: el correo sale solo y el WhatsApp queda listo para enviar con un toque</label>
    <label>Notas mínimas registradas en el trimestre antes del aviso automático<input id="pf-alerta_min_notas" type="number" min="1" max="20" step="1" value="${esc(p.alerta_min_notas ?? 2)}"></label>
    <p class="sample">La sumativa vale el resto (${esc(100 - Number(p.peso_formativa ?? 70))} %). El aviso automático se envía una sola vez por asignatura y trimestre; luego puedes reenviarlo desde Calificaciones.</p>` : ''}
@@ -830,9 +831,16 @@ const ORDEN_SEC = { 1: 0, 2: 1, S: 2 };
 const secDe = x => x.tipo === 'sumativa' ? 'S' : (Number(x.parcial) === 2 ? 2 : 1);
 // Refuerzo pedagógico (Anexo 13, 4.2): es un aporte formativo más del parcial
 const esRef = x => x.tipo !== 'sumativa' && (x.refuerzo === true || /^refuerzo/i.test(String(x.nombre || '')));
+// Variante por insumo (si el MIEE lo dispone): cada lección, tarea… tiene su propio refuerzo, que se promedia con esa nota
+const refModo = () => D.perfil?.refuerzo_modo === 'insumo' ? 'insumo' : 'parcial';
+const nombreRefDe = x => 'Refuerzo de ' + x.nombre;
+const baseDeRef = x => !esRef(x) ? null : D.actividades.find(a => a.id === x.refuerzo_de)
+  || D.actividades.find(a => a.curso_id === x.curso_id && a.asignatura_id === x.asignatura_id && a.trimestre === x.trimestre && !esRef(a) && secDe(a) === secDe(x) && norm(nombreRefDe(a)) === norm(x.nombre)) || null;
+const refDeInsumo = x => D.actividades.find(a => esRef(a) && baseDeRef(a)?.id === x.id) || null;
 const nivelDe = c => curso(c)?.nivel === 'elemental' ? 'elemental' : 'media';
 const actsDe = (c, a, t) => D.actividades.filter(x => x.curso_id === c && x.asignatura_id === a && x.trimestre === t)
-  .sort((x, y) => (ORDEN_SEC[secDe(x)] - ORDEN_SEC[secDe(y)]) || (x.orden - y.orden) || String(x.creado).localeCompare(String(y.creado)));
+  .sort((x, y) => { const ox = baseDeRef(x)?.orden ?? x.orden, oy = baseDeRef(y)?.orden ?? y.orden, bx = baseDeRef(x) ? 1 : 0, by = baseDeRef(y) ? 1 : 0;
+    return (ORDEN_SEC[secDe(x)] - ORDEN_SEC[secDe(y)]) || (ox - oy) || (bx - by) || String(x.creado).localeCompare(String(y.creado)); });
 async function cargarNotas(cursoId, forzar) {
   if (!cursoId || (D.notas[cursoId] && !forzar)) return;
   let filas;
@@ -889,7 +897,11 @@ function usoMejoras(c, estId, asigId, tipo, sinContar) {
 //    + sumativa del período × 30 %. Si solo hay una parte, se muestra esa mientras tanto.
 //  · Básica Elemental: promedio simple de los promedios del 1.er parcial, 2.º parcial y sumativas del período.
 function promTri(c, a, t, estId) {
-  const conNota = actsDe(c, a, t).map(x => [x, notaE(c, x, estId)]).filter(([, v]) => v != null);
+  const todas = actsDe(c, a, t);
+  // Refuerzo por insumo: la nota del insumo pasa a ser el promedio con su refuerzo (hasta 7,00 en Media, Superior y Bachillerato)
+  const conRefI = x => { const v = notaE(c, x, estId), r = refDeInsumo(x), rv = r ? nota(c, r.id, estId) : null;
+    if (v == null || rv == null) return v; const m = r2((v + rv) / 2); return nivelDe(c) === 'media' ? Math.min(7, m) : m; };
+  const conNota = todas.filter(x => !baseDeRef(x)).map(x => [x, conRefI(x)]).filter(([, v]) => v != null);
   if (!conNota.length) return null;
   const de = k => conNota.filter(([x]) => secDe(x) === k).map(([, v]) => v);
   const media = v => v.length ? r2(prom(v)) : null;
@@ -1505,11 +1517,11 @@ function vNotas() {
   if (anual) { app.innerHTML = avisoLicencia() + `<div class="notas">${lado}${vistaAnual(c, a, ests)}</div>`; return; }
   const acts = actsDe(c, a, t), grupos = [1, 2, 'S'].map(k => [k, acts.filter(x => secDe(x) === k)]).filter(([, v]) => v.length);
   const conF = niv === 'media' && grupos.some(([k]) => k !== 'S');
-  const cab = x => `<th class="act${esRef(x) ? ' ref' : ''}"><span>${esc(x.nombre)}</span><small>${esc(fechaCorta(x.fecha))}</small><button class="sm x" data-delact="${x.id}" aria-label="Eliminar ${esc(x.nombre)}">${U.armado === 'act' + x.id ? '¿Borrar?' : '✕'}</button></th>`;
+  const cab = x => `<th class="act${esRef(x) ? ' ref' : ''}"><span>${esc(x.nombre)}</span><small>${esc(fechaCorta(x.fecha))}</small><button class="sm x" data-delact="${x.id}" aria-label="Eliminar ${esc(x.nombre)}">${U.armado === 'act' + x.id ? '¿Borrar?' : '✕'}</button>${refModo() === 'insumo' && x.tipo !== 'sumativa' && !esRef(x) && !refDeInsumo(x) ? `<button class="sm refi" data-addrefi="${x.id}" title="Agregar el refuerzo de ${esc(x.nombre)}">+ Refuerzo</button>` : ''}</th>`;
   const celda = (x, e) => `<td class="cn"><input class="nota" data-act="${x.id}" data-est="${e.id}" inputmode="decimal" value="${f2(nota(c, x.id, e.id))}" aria-label="${esc(x.nombre)} de ${esc(e.nombre)}">${botonMejora(c, x, e.id)}</td>`;
   const pcol = k => k === 'S' ? 'ps' : 'pp' + k;
   const ptxt = k => k === 'S' ? (niv === 'media' ? `Prom. sumativa (${r2(100 - pesoF() * 100)} %)` : 'Prom. sumativas') : `${k === 1 ? '1.er' : '2.º'} parcial${acts.some(x => secDe(x) === k && esRef(x)) ? ' (final)' : ''}`;
-  const fila1 = grupos.map(([k, v]) => `<th class="grp g${k}" colspan="${v.length + 1}">${esc(SEC[k])}${k !== 'S' && !v.some(esRef) ? ` <button class="sm refb" data-addref="${k}" title="Agregar la columna de refuerzo pedagógico a este parcial">+ Refuerzo pedagógico</button>` : ''}</th>`).join('') + (conF ? `<th class="grp gF" rowspan="2"><span>Formativa<br>(${r2(pesoF() * 100)} %)</span></th>` : '');
+  const fila1 = grupos.map(([k, v]) => `<th class="grp g${k}" colspan="${v.length + 1}">${esc(SEC[k])}${k !== 'S' && refModo() === 'parcial' && !v.some(x => esRef(x) && !baseDeRef(x)) ? ` <button class="sm refb" data-addref="${k}" title="Agregar la columna de refuerzo pedagógico a este parcial">+ Refuerzo pedagógico</button>` : ''}</th>`).join('') + (conF ? `<th class="grp gF" rowspan="2"><span>Formativa<br>(${r2(pesoF() * 100)} %)</span></th>` : '');
   const fila2 = grupos.map(([k, v]) => v.map(cab).join('') + `<th class="calc">${ptxt(k)}</th>`).join('');
   app.innerHTML = avisoLicencia() + `<div class="notas">
   ${lado}
@@ -1521,7 +1533,7 @@ function vNotas() {
    ${ests.map(e => `<tr data-fila="${e.id}"><td class="fijo">${esc(e.nombre)}</td>${grupos.map(([k, v]) => v.map(x => celda(x, e)).join('') + `<td class="calc" data-${pcol(k)}="${e.id}"></td>`).join('')}${conF ? `<td class="calc" data-pf="${e.id}"></td>` : ''}<td class="calc fuerte" data-pt="${e.id}"></td><td class="calc letra" data-pl="${e.id}"></td><td><button class="sm" data-informe="${e.id}">Informe</button></td></tr>`).join('')}
    </tbody></table></div>
    <p class="sample">Escribe la nota y pasa a la siguiente con Enter. Se guarda sola. Promedios truncados a dos decimales, sin redondeo. En rojo, los menores a ${f2(umbral())}.</p>
-   <p class="sample"><b>Refuerzo pedagógico</b> (Anexo 13): con «+ Refuerzo pedagógico» se agrega al parcial una columna más; la nota de refuerzo se promedia con los aportes del parcial${niv === 'media' ? ' y la calificación del parcial llega hasta 7,00 (marcada con ↓)' : ''}. Llénala solo a quienes rindieron el refuerzo.<br>El botón <b>+</b> junto a una nota sumativa registra la <b>mejora directa</b> (7,00 a 8,99, tope 9,00) o la <b>mejora con refuerzo pedagógico</b> (hasta 6,99, tope 7,00).</p>`
+   <p class="sample">${refModo() === 'insumo' ? `<b>Refuerzo pedagógico por insumo</b>: con «+ Refuerzo» bajo una lección, tarea o taller se agrega su columna de refuerzo; esa nota se promedia con la del insumo${niv === 'media' ? ', hasta 7,00' : ''}. Llénala solo a quienes rindieron el refuerzo. (Se cambia en Mi perfil.)` : `<b>Refuerzo pedagógico</b> (Anexo 13): con «+ Refuerzo pedagógico» se agrega al parcial una columna más; la nota de refuerzo se promedia con los aportes del parcial${niv === 'media' ? ' y la calificación del parcial llega hasta 7,00 (marcada con ↓)' : ''}. Llénala solo a quienes rindieron el refuerzo.`}<br>El botón <b>+</b> junto a una nota sumativa registra la <b>mejora directa</b> (7,00 a 8,99, tope 9,00) o la <b>mejora con refuerzo pedagógico</b> (hasta 6,99, tope 7,00).</p>`
    : `<p class="vacio">Aún no hay insumos en este trimestre. Agrega el primero a la izquierda: elige <b>Primer parcial</b>, <b>Segundo parcial</b> o <b>Sumativas del período</b> y escribe su nombre (por ejemplo, «Lección 1»).</p>`}
   </div>
   <div class="panel riesgo" id="riesgo"></div>
@@ -1616,7 +1628,7 @@ async function insertarActs(filas) {
   catch (err) {
     if (!/parcial|refuerzo/i.test(String(err?.message))) throw err;
     toast('Para separar el primer y segundo parcial, ejecuta supabase/12_instructivo_2026.sql en Supabase.');
-    return await q(sb.from('actividades').insert(filas.map(({ parcial, refuerzo, ...r }) => r)).select());
+    return await q(sb.from('actividades').insert(filas.map(({ parcial, refuerzo, refuerzo_de, ...r }) => r)).select());
   }
 }
 
@@ -1736,10 +1748,18 @@ function pintarFila(estId) {
   set(`[data-pp1="${estId}"]`, r?.P1); set(`[data-pp2="${estId}"]`, r?.P2);
   [1, 2].forEach(k => { const el = app.querySelector(`[data-pp${k}="${estId}"]`); if (el && r?.['R' + k]) { el.textContent += ' ↓'; el.title = 'Con refuerzo pedagógico: la calificación del parcial llega hasta 7,00 (Anexo 13)'; } });
   const l = app.querySelector(`[data-pl="${estId}"]`); if (l) l.textContent = r ? cualitativa(r.p, formato())?.sigla || '' : '';
+  // Resultado del refuerzo por insumo, debajo de su casilla
+  app.querySelectorAll(`tr[data-fila="${estId}"] input.nota`).forEach(inp => {
+    const x = D.actividades.find(v => v.id === inp.dataset.act), bs = x && baseDeRef(x); if (!bs) return;
+    const n = nota(U.nCurso, bs.id, estId), rv = nota(U.nCurso, x.id, estId);
+    let m = n != null && rv != null ? r2((n + rv) / 2) : null; if (m != null && nivelDe(U.nCurso) === 'media') m = Math.min(7, m);
+    let sm = inp.parentElement.querySelector('.refres'); if (!sm) { inp.insertAdjacentHTML('afterend', '<small class="refres"></small>'); sm = inp.parentElement.querySelector('.refres'); }
+    sm.textContent = m == null ? '' : '= ' + f2(m); sm.title = `Nota de ${bs.nombre} con refuerzo`;
+  });
   // Botones de mejora de la fila (dependen de la nota original)
   app.querySelectorAll(`tr[data-fila="${estId}"] input.nota`).forEach(inp => {
     const x = D.actividades.find(v => v.id === inp.dataset.act); if (!x) return;
-    inp.nextElementSibling?.remove(); inp.insertAdjacentHTML('afterend', botonMejora(U.nCurso, x, estId));
+    if (baseDeRef(x)) return; inp.nextElementSibling?.remove(); inp.insertAdjacentHTML('afterend', botonMejora(U.nCurso, x, estId));
   });
 }
 
@@ -2136,12 +2156,19 @@ document.addEventListener('click', async ev => {
     const [x] = await insertarActs([{ curso_id: U.nCurso, asignatura_id: U.nAsig, trimestre: U.nTri, tipo: 'formativa', parcial: k, refuerzo: true, nombre: 'Refuerzo pedagógico', fecha: iso(new Date()), orden: Math.max(0, ...base.filter(a => secDe(a) === k).map(a => a.orden || 0)) + 1 }]);
     D.actividades.push(x); vNotas(); return;
   }
+  if (d.addrefi) {
+    const bs = D.actividades.find(a => a.id === d.addrefi); if (!bs) return;
+    const [x] = await insertarActs([{ curso_id: bs.curso_id, asignatura_id: bs.asignatura_id, trimestre: bs.trimestre, tipo: 'formativa', parcial: secDe(bs), refuerzo: true, refuerzo_de: bs.id, nombre: nombreRefDe(bs), fecha: iso(new Date()), orden: bs.orden }]);
+    D.actividades.push(x); vNotas(); return;
+  }
   if (d.mej) { U.mejAbierta = U.mejAbierta === d.mej ? null : d.mej; vNotas(); $('mejpanel')?.scrollIntoView({ block: 'nearest' }); return; }
   if (b.id === 'mej-guardar') { b.disabled = true; await guardarMejora(false); return; }
   if (b.id === 'mej-quitar') { b.disabled = true; await guardarMejora(true); return; }
   if (b.id === 'mej-cerrar') { U.mejAbierta = null; vNotas(); return; }
   if (d.delact) {
     if (U.armado !== 'act' + d.delact) { U.armado = 'act' + d.delact; vNotas(); return; }
+    const refI = D.actividades.find(x => x.id === d.delact) && refDeInsumo(D.actividades.find(x => x.id === d.delact));
+    if (refI) { await q(sb.from('actividades').delete().eq('id', refI.id)); D.actividades = D.actividades.filter(x => x.id !== refI.id); }
     await q(sb.from('actividades').delete().eq('id', d.delact));
     D.actividades = D.actividades.filter(x => x.id !== d.delact); for (const k of [...(D.notas[U.nCurso]?.keys() || [])]) if (k.startsWith(d.delact + '|')) D.notas[U.nCurso].delete(k);
     U.armado = ''; toast('Actividad eliminada'); vNotas(); return;
@@ -2389,7 +2416,7 @@ document.addEventListener('submit', async ev => {
       const cambios = {}; ['nombre', 'firma', 'institucion', 'lugar', 'correo_respuesta', 'pais'].forEach(k => cambios[k] = $('pf-' + k).value.trim());
       if ($('pf-telefono') && 'telefono' in D.perfil) cambios.telefono = $('pf-telefono').value.trim();
       const num = (k, min, max, def) => { const v = Number(String($('pf-' + k).value).replace(',', '.')); return isFinite(v) && v >= min && v <= max ? v : def; };
-      if ($('pf-umbral')) { cambios.umbral = num('umbral', 1, 10, 7); if (!$('pf-peso_formativa').disabled) cambios.peso_formativa = num('peso_formativa', 0, 100, 70); if ($('pf-fiscal')) { cambios.fiscal = $('pf-fiscal').checked; } cambios.alerta_min_notas = Math.round(num('alerta_min_notas', 1, 20, 2)); cambios.alerta_auto = $('pf-alerta_auto').checked; }
+      if ($('pf-umbral')) { cambios.umbral = num('umbral', 1, 10, 7); if (!$('pf-peso_formativa').disabled) cambios.peso_formativa = num('peso_formativa', 0, 100, 70); if ($('pf-fiscal')) { cambios.fiscal = $('pf-fiscal').checked; if ($('pf-refuerzo_modo')) cambios.refuerzo_modo = $('pf-refuerzo_modo').value; } cambios.alerta_min_notas = Math.round(num('alerta_min_notas', 1, 20, 2)); cambios.alerta_auto = $('pf-alerta_auto').checked; }
       await q(sb.from('perfiles').update(cambios).eq('id', D.perfil.id)); Object.assign(D.perfil, cambios); toast('Perfil guardado'); render();
     }
     if (f.id === 'f-clave') {
