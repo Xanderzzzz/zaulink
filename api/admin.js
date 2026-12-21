@@ -1,9 +1,9 @@
 // Panel de administrador: crear docentes, licencias, contraseñas.
 import { adminClient, responder, leerCuerpo, usuarioActual, correoValido } from './_lib.js';
 
-const MODULOS = ['calificaciones', 'cpp', 'sucre'];
+const MODULOS = ['calificaciones', 'cpp', 'sucre', 'amazonas'];
 // Formatos propios de una institución que el administrador habilita por docente (se conservan al cambiar de plan)
-const FORMATOS = ['cpp', 'sucre'];
+const FORMATOS = ['cpp', 'sucre', 'amazonas'];
 const PLANES = ['basico', 'pro'];
 const fecha = s => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null);
 

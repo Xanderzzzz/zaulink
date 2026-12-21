@@ -22,6 +22,7 @@ function pagina(titulo, cuerpo) {
 .esq{width:100%;max-width:560px;background:#fff;border:1px solid #000;padding:14px 18px;font:15px/1.55 Calibri,Carlito,Arial,sans-serif;display:flex;flex-direction:column;gap:10px}
 .esq p{margin:0}.esq u{text-decoration:none;border-bottom:1px solid #000;padding:0 3px}.cab{display:flex;gap:12px;align-items:center;font:bold 15px/1.25 Arial,sans-serif}.cab img{height:52px}
 .cab.sucre>div{flex:1;display:grid;justify-items:center;text-align:center;font:13px/1.25 Arial,sans-serif;color:#1f3a68}.cab.sucre b{font-size:16px}.cab.sucre i{font-weight:bold;font-size:12px}
+.amzc>div{flex:1;display:grid;justify-items:center;text-align:center;font-family:'Times New Roman',serif}.amzc b{font-size:16px}.amz{font-family:Arial,sans-serif;font-size:14px}.ops{display:grid;grid-template-columns:1fr 1fr;column-gap:18px;font-size:12.5px}.ops span{display:flex;justify-content:space-between}.ops b{font-weight:normal}.firmas3{width:100%;border-collapse:collapse;font-size:11px}.firmas3 td{border:1px solid #000;height:44px;text-align:center;vertical-align:bottom}.firmas3 td img{max-height:40px;max-width:95%}.firmas3 th{border:1px solid #000;padding:3px}.firmas3 small{font-weight:normal}
 .txt{text-align:justify}.pie{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px;margin-top:14px}
 .firma{display:grid;font-size:13px;position:relative}.rub{position:absolute;left:6px;bottom:34px;height:56px;max-width:170px;object-fit:contain}.firma span{width:170px;border-bottom:1px solid #000;height:30px;margin-bottom:4px}
 table{border-collapse:collapse;font-size:11px}td{border:1px solid #000;padding:3px 8px;height:22px}td.x{width:22px;text-align:center;font-weight:bold}
@@ -44,7 +45,7 @@ export default async function handler(req, res) {
     if (!c) return noValido('El enlace no es válido o fue anulado.');
     if (c.vence && c.vence < hoyEc()) return noValido('El enlace ya venció.');
     const [{ data: e }, { data: p }] = await Promise.all([
-      admin.from('estudiantes').select('nombre,curso_id').eq('id', c.estudiante_id).maybeSingle(),
+      admin.from('estudiantes').select('nombre,curso_id,representante').eq('id', c.estudiante_id).maybeSingle(),
       admin.from('perfiles').select('nombre,firma_img,usar_firma').eq('id', c.docente_id).maybeSingle()
         .then(r => r.error ? admin.from('perfiles').select('nombre').eq('id', c.docente_id).maybeSingle() : r),
     ]);
@@ -52,6 +53,25 @@ export default async function handler(req, res) {
     const { data: cu } = await admin.from('cursos').select('nombre').eq('id', e.curso_id).maybeSingle();
     const [cur, par] = partirCurso(cu?.nombre);
     const X = k => c.motivo === k ? 'X' : '';
+    const firmaOk = p?.usar_firma && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(p?.firma_img || '');
+    if (c.formato === 'amazonas') {
+      const { count } = await admin.from('convocatorias').select('id', { count: 'exact', head: true }).eq('docente_id', c.docente_id).eq('formato', 'amazonas').lte('creado', c.creado);
+      const { data: tp } = c.tipo_id ? await admin.from('tipos_comunicado').select('clave').eq('id', c.tipo_id).maybeSingle() : { data: null };
+      const mot = { faltas: '10', tareas: '2', indisciplina: '3', celular: '3', conducta: '3', actividades: '4', rendimiento: '11', alerta_notas: '11' }[tp?.clave] || '12';
+      const ops = [['1', 'Falta a clases'], ['2', 'No cumple tareas'], ['3', 'Faltas disciplinarias'], ['4', 'No trabaja en clase'], ['5', 'No trae material'], ['6', 'No presenta recuperación'], ['8', 'Resultados de aprendizaje'], ['9', 'Atrasos recurrentes'], ['10', 'Faltas injustificadas'], ['11', 'Bajo rendimiento'], ['12', 'Otros']];
+      const [yy, mm, dd] = partes(c.emitida);
+      return html(200, 'Convocatoria · Institución Educativa Fiscal Amazonas', `
+<div class="top"><b>Convocatoria a representante</b><button class="btn" onclick="print()">Imprimir o guardar PDF</button></div>
+<div class="hoja"><div class="esq amz">
+ <div class="cab amzc"><img src="/formatos/amazonas-logo.jpg" alt=""><div><b>INSTITUCIÓN EDUCATIVA FISCAL “AMAZONAS”</b><span>CONVOCATORIA Nº ${String(count || 1).padStart(4, '0')}</span></div></div>
+ <p style="text-align:right">Quito, <u>${dd}</u> de <u>${MESES[mm - 1]}</u> del <u>${yy}</u></p>
+ <p class="txt"><u>${esc(p?.nombre || '')}</u> docente de <u>${esc(c.asignatura || '—')}</u> solicita de la manera más comedida asistir al/la Sr.(a) <u>${esc(e.representante || '')}</u> el día <u>${esc(diaReunion(c.fecha_reunion))}</u> a las <u>${esc(c.hora_reunion)}</u>, en calidad de representante legal de <u>${esc(e.nombre)}</u>, del curso <u>${esc(cu?.nombre || '')}</u>.</p>
+ <div class="ops">${ops.map(([n, t]) => `<span>${n}. ${esc(t)}<b>${n === mot ? '☒' : '☐'}</b></span>`).join('')}</div>
+ <table class="firmas3"><tr><td></td><td></td><td>${firmaOk ? `<img src="${p.firma_img}" alt="">` : ''}</td></tr><tr><th>ESTUDIANTE</th><th>REPRESENTANTE<br><small>CI:</small></th><th>DOCENTE<br><small>${esc(p?.nombre || '')}</small></th></tr></table>
+ <p style="font-size:11px;text-align:justify"><b>LOEI, Art. 20, Obligaciones, literal c:</b> <i>“Involucrarse activamente y desde la corresponsabilidad en los procesos educativos de sus representados; atender los llamados y requerimientos de las y los profesores y autoridades de los planteles”.</i></p>
+</div></div>
+<p class="nota">Enlace personal y temporal${c.vence ? `, válido hasta el ${esc(fechaLarga(c.vence))}` : ''}. Enviado mediante ZauLink.</p>`);
+    }
     return html(200, c.formato === 'sucre' ? 'Citación · Unidad Educativa Sucre' : 'Citación · U.E. Consejo Provincial de Pichincha', `
 <div class="top"><b>Citación a representante</b><button class="btn" onclick="print()">Imprimir o guardar PDF</button></div>
 <div class="hoja"><div class="esq">
@@ -61,7 +81,7 @@ export default async function handler(req, res) {
  <p>Quito, <u>${esc(fechaLarga(c.emitida))}</u></p>
  <p class="txt">Estimado/a representante del Sr / Srta: <u>${esc(e.nombre)}</u>, estudiante del curso <u>${esc(cur)}</u> paralelo <u>${esc(par || '—')}</u>, en atención a lo que determina el Art. 13, lit. C de la LOEI <b><i>“Apoyar y hacer seguimiento al aprendizaje de sus representados y atender los llamados y requerimientos de los profesores y autoridades de los planteles”</i></b>, se requiere su presencia en la institución el día: <u>${esc(diaReunion(c.fecha_reunion))}</u> del presente año a las <u>${esc(c.hora_reunion)}</u> para tratar asuntos relacionados con la asignatura de: <u>${esc(c.asignatura || '—')}</u>.</p>
  <p>Agradecemos su presencia.</p>
- <div class="pie"><div class="firma">${p?.usar_firma && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(p?.firma_img || '') ? `<img class="rub" src="${p.firma_img}" alt="">` : ''}<span></span><b>DOCENTE</b><small>${esc(p?.nombre || '')}</small></div>
+ <div class="pie"><div class="firma">${firmaOk ? `<img class="rub" src="${p.firma_img}" alt="">` : ''}<span></span><b>DOCENTE</b><small>${esc(p?.nombre || '')}</small></div>
   <table><tr><td class="x">${X('disciplina')}</td><td>DISCIPLINA</td><td class="x">${X('academico')}</td><td>ACADÉMICO</td></tr><tr><td class="x">${X('otros')}</td><td>OTROS</td><td colspan="2"></td></tr></table></div>
 </div></div>
 <p class="nota">Enlace personal y temporal${c.vence ? `, válido hasta el ${esc(fechaLarga(c.vence))}` : ''}. Enviado mediante ZauLink.</p>`);

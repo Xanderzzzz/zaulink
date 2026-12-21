@@ -160,7 +160,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 48;
+const VERSION = 49;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -961,6 +961,7 @@ function vBloqueado(m) {
 // Formatos propios de cada institución. El administrador los habilita por docente (pestaña Docentes).
 const INST = {
   cpp: { boton: 'U.E. Consejo Provincial', nombre: 'U.E. Consejo Provincial de Pichincha', reporte: 'Hoja de reporte al tutor', archivo: '/formatos/cpp-reporte-tutor.docx' },
+  amazonas: { boton: 'U.E. Amazonas', nombre: 'Institución Educativa Fiscal Amazonas', reporte: 'Hoja de reporte al tutor', archivo: '/formatos/amazonas-reporte-tutor.docx' },
   sucre: { boton: 'U.E. Sucre', nombre: 'Unidad Educativa Sucre', reporte: 'Informe de novedad', archivo: '/formatos/sucre-informe-novedad.docx' },
 };
 const formatosHab = () => Object.keys(INST).filter(k => esAdmin() || (D.perfil?.modulos || []).includes(k));
@@ -1233,7 +1234,28 @@ function cabEsquela(fmt, emitida) {
     return `<div class="esq-cab esq-sucre"><img src="/formatos/sucre-logo.jpg" alt=""><div><b>UNIDAD EDUCATIVA “SUCRE”</b><span>Año lectivo ${anioLectivo(d)}</span><span>Quito – Ecuador</span><i>“Sucre: Donde la educación se convierte en innovación”</i></div></div>`; }
   return `<div class="esq-cab"><img src="/formatos/cpp-logo.jpg" alt=""><div>U.E. “CONSEJO PROVINCIAL DE PICHINCHA”<br>“CITA ATENCIÓN A PADRES DE FAMILIA”</div></div>`;
 }
+// Convocatoria de la I.E.F. Amazonas: número, 12 motivos y tres firmas
+const AMZ_MOTIVOS = [['1', 'Falta a clases'], ['2', 'No cumple tareas'], ['3', 'Faltas disciplinarias'], ['4', 'No trabaja en clase'], ['5', 'No trae material'], ['6', 'No presenta recuperación'],
+  ['8', 'Resultados de aprendizaje'], ['9', 'Atrasos recurrentes'], ['10', 'Faltas injustificadas'], ['11', 'Bajo rendimiento'], ['12', 'Otros']];
+const amzMotivo = c => { const k = tipo(c.tipo_id)?.clave || '';
+  return { faltas: '10', tareas: '2', indisciplina: '3', celular: '3', conducta: '3', actividades: '4', rendimiento: '11', alerta_notas: '11' }[k] || '12'; };
+const amzNumero = c => { const l = (D.convs || []).filter(x => fmtDe(x) === 'amazonas').sort((a, b) => String(a.creado).localeCompare(String(b.creado)));
+  const i = l.findIndex(x => x.id === c.id); return String(i < 0 ? l.length + 1 : i + 1).padStart(4, '0'); };
+function esquelaAmazonas(c) {
+  const e = estudiante(c.estudiante_id), [y, m, d] = (c.emitida || iso(new Date())).split('-').map(Number), mot = amzMotivo(c);
+  const chk = ([n, t]) => `<span class="amz-op">${n}. ${esc(t)}<b>${n === mot ? '☒' : '☐'}</b></span>`;
+  return `<div class="esq esq-amz">
+   <div class="amz-cab"><img src="/formatos/amazonas-logo.jpg" alt=""><div><b>INSTITUCIÓN EDUCATIVA FISCAL “AMAZONAS”</b><span>CONVOCATORIA Nº ${amzNumero(c)}</span></div></div>
+   <p class="amz-der">Quito, <u>${d}</u> de <u>${MESES[m - 1]}</u> del <u>${y}</u></p>
+   <p class="esq-txt"><u>${esc(D.perfil.nombre || '')}</u> docente de <u>${esc(c.asignatura || '—')}</u> solicita de la manera más comedida asistir al/la Sr.(a) <u>${esc(e?.representante || '')}</u> el día <u>${esc(diaReunion(c.fecha_reunion))}</u> a las <u>${esc(c.hora_reunion)}</u>, en calidad de representante legal de <u>${esc(e?.nombre || '')}</u>, del curso <u>${esc(curso(e?.curso_id)?.nombre || '')}</u>.</p>
+   <div class="amz-mot">${AMZ_MOTIVOS.map(chk).join('')}</div>
+   <table class="amz-firmas"><tr><td></td><td></td><td>${firmaActiva(D.perfil) ? `<img src="${esc(D.perfil.firma_img)}" alt="">` : ''}</td></tr>
+    <tr><th>ESTUDIANTE</th><th>REPRESENTANTE<br><small>CI:</small></th><th>DOCENTE<br><small>${esc(D.perfil.nombre || '')}</small></th></tr></table>
+   <p class="amz-loei"><b>LOEI, Art. 20, Obligaciones, literal c:</b> <i>“Involucrarse activamente y desde la corresponsabilidad en los procesos educativos de sus representados; atender los llamados y requerimientos de las y los profesores y autoridades de los planteles”.</i></p>
+  </div>`;
+}
 function esquelaHTML(c) {
+  if (fmtDe(c) === 'amazonas') return esquelaAmazonas(c);
   const e = estudiante(c.estudiante_id), [cur, par] = partirCurso(curso(e?.curso_id)?.nombre), [y, m, d] = (c.emitida || iso(new Date())).split('-').map(Number);
   const X = k => c.motivo === k ? 'X' : '';
   return `<div class="esq">
