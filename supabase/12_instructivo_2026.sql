@@ -5,7 +5,8 @@
 --
 --  · Primer parcial, segundo parcial y evaluaciones sumativas del período académico
 --  · Nivel de cada curso (Básica Elemental o Media/Superior/Bachillerato)
---  · Mejora directa, mejora con refuerzo pedagógico y mejora de formativas (MIEE)
+--  · Refuerzo pedagógico en los parciales (Anexo 13)
+--  · Mejora directa y mejora con refuerzo pedagógico de las sumativas
 --  · Evaluación supletoria
 -- =====================================================================
 
@@ -17,6 +18,8 @@ do $$ begin
   end if;
 end $$;
 update public.actividades set parcial = 1 where tipo = 'formativa' and parcial is null;
+-- Columna de refuerzo pedagógico del parcial (Anexo 13: se promedia con los aportes, hasta 7,00)
+alter table public.actividades add column if not exists refuerzo boolean not null default false;
 
 -- 2. Nivel del curso: 'elemental' (promedio de parciales) o 'media' (70 % formativa + 30 % sumativa)
 alter table public.cursos add column if not exists nivel text not null default 'media';
@@ -39,7 +42,6 @@ end $$;
 
 -- 4. Ajustes del docente
 alter table public.perfiles add column if not exists fiscal boolean not null default true;            -- 70/30 obligatorio
-alter table public.perfiles add column if not exists mejora_formativa boolean not null default false; -- según el MIEE
 
 -- 5. Evaluación supletoria (una por estudiante y asignatura en el año)
 create table if not exists public.supletorios (
