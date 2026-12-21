@@ -36,9 +36,10 @@ const ES_ANDROID = /Android/i.test(navigator.userAgent), ES_IOS = /iPhone|iPad|i
 // Tarjeta para instalar la app de Android (solo en la web; nunca dentro de la app ni en iPhone)
 function tarjetaAndroid(corta) {
   if (EN_APP || ES_IOS) return '';
-  const boton = ES_ANDROID
-    ? '<a class="btn pri" href="/descargas/ZauLink.apk" download="ZauLink.apk">Descargar app para Android</a>'
-    : '<p class="sample" style="margin:0">Para instalarla, abre <b>zaulink.com</b> desde tu celular Android y toca «Descargar app para Android».</p>';
+  const enlace = '<a class="btn pri" href="/descargas/ZauLink.apk" download="ZauLink.apk">Descargar app para Android</a>';
+  // En la computadora: botón (para pasar el archivo al celular) y un código QR para descargarla directo con el celular
+  const boton = ES_ANDROID ? enlace : `<div class="apk-pc"><img src="/formatos/qr-apk.png" alt="Código QR para descargar la app" width="112" height="112">
+    <div><p class="sample" style="margin:0 0 8px">Escanea el código con la cámara de tu celular Android para descargarla directo, o descárgala aquí y pásala a tu celular.</p>${enlace}</div></div>`;
   return `<div class="app-android">
    <b>App de ZauLink para Android (opcional)</b>
    ${corta ? '' : '<p>ZauLink funciona aquí mismo en la web, en cualquier celular o computadora. Si usas Android, la app además te permite:</p>'}
@@ -160,7 +161,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 49;
+const VERSION = 50;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
