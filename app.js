@@ -161,7 +161,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 54;
+const VERSION = 55;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -907,14 +907,24 @@ function promTri(c, a, t, estId) {
   if (!conNota.length) return null;
   const de = k => conNota.filter(([x]) => secDe(x) === k).map(([, v]) => v);
   const media = v => v.length ? r2(prom(v)) : null;
-  // Anexo 13 (4.2): en Media, Superior y Bachillerato, si el parcial tiene nota de refuerzo pedagógico,
-  // se promedia con los aportes iniciales y la calificación del parcial llega hasta 7,00.
   const conRef = k => conNota.some(([x]) => secDe(x) === k && esRef(x));
-  const parcial = k => { const v = media(de(k)); return v != null && conRef(k) && nivelDe(c) === 'media' ? Math.min(7, v) : v; };
-  const P1 = parcial(1), P2 = parcial(2), S = media(de('S')), n1 = de(1).length, n2 = de(2).length;
-  // Formativa: promedio de todos los aportes de los dos parciales (cada parcial con su calificación final)
-  const F = n1 + n2 ? r2(((P1 ?? 0) * n1 + (P2 ?? 0) * n2) / (n1 + n2)) : null;
-  const R1 = conRef(1) && P1 < media(de(1)), R2 = conRef(2) && P2 < media(de(2));
+  // Refuerzo del parcial: solo las notas menores a 7,00 se promedian con la nota de refuerzo (hasta 7,00
+  // en Media, Superior y Bachillerato); ese resultado cuenta como una nota más junto a las de 7,00 o más.
+  const cap = {};
+  const parcial = k => {
+    const base = conNota.filter(([x]) => secDe(x) === k && !esRef(x)).map(([, v]) => v);
+    const refs = conNota.filter(([x]) => secDe(x) === k && esRef(x)).map(([, v]) => v);
+    const bajas = base.filter(v => v < 7);
+    if (!refs.length || !bajas.length) return media(base.length ? base : refs);
+    const g0 = r2(prom([...bajas, ...refs])), g = nivelDe(c) === 'media' ? Math.min(7, g0) : g0;
+    cap[k] = g < g0;
+    return r2(prom([...base.filter(v => v >= 7), g]));
+  };
+  const P1 = parcial(1), P2 = parcial(2), S = media(de('S'));
+  const n1 = conNota.filter(([x]) => secDe(x) === 1 && !esRef(x)).length || de(1).length, n2 = conNota.filter(([x]) => secDe(x) === 2 && !esRef(x)).length || de(2).length;
+  // Formativa: promedio de los aportes de los dos parciales (cada parcial con su calificación final)
+  const F = P1 == null && P2 == null ? null : r2(((P1 ?? 0) * (P1 == null ? 0 : n1) + (P2 ?? 0) * (P2 == null ? 0 : n2)) / ((P1 == null ? 0 : n1) + (P2 == null ? 0 : n2)));
+  const R1 = !!cap[1], R2 = !!cap[2];
   let p;
   if (nivelDe(c) === 'elemental') p = r2(prom([P1, P2, S].filter(v => v != null)));
   else p = F != null && S != null ? r2(r2(F * pesoF()) + r2(S * (1 - pesoF()))) : (F ?? S);
@@ -1535,7 +1545,7 @@ function vNotas() {
    ${ests.map(e => `<tr data-fila="${e.id}"><td class="fijo">${esc(e.nombre)}</td>${grupos.map(([k, v]) => v.map(x => celda(x, e)).join('') + `<td class="calc" data-${pcol(k)}="${e.id}"></td>`).join('')}${conF ? `<td class="calc" data-pf="${e.id}"></td>` : ''}<td class="calc fuerte" data-pt="${e.id}"></td><td class="calc letra" data-pl="${e.id}"></td><td><button class="sm" data-informe="${e.id}">Informe</button></td></tr>`).join('')}
    </tbody></table></div>
    <p class="sample">Escribe la nota y pasa a la siguiente con Enter. Se guarda sola. Promedios truncados a dos decimales, sin redondeo. En rojo, los menores a ${f2(umbral())}.</p>
-   <p class="sample">${refModo() === 'insumo' ? `<b>Refuerzo pedagógico por insumo</b>: con «+ Refuerzo» bajo una lección, tarea o taller se agrega su columna de refuerzo; esa nota se promedia con la del insumo${niv === 'media' ? ', hasta 7,00' : ''}. Llénala solo a quienes rindieron el refuerzo. (Se cambia en Mi perfil.)` : `<b>Refuerzo pedagógico</b> (Anexo 13): con «+ Refuerzo pedagógico» se agrega al parcial una columna más; la nota de refuerzo se promedia con los aportes del parcial${niv === 'media' ? ' y la calificación del parcial llega hasta 7,00 (marcada con ↓)' : ''}. Llénala solo a quienes rindieron el refuerzo.`}<br>El botón <b>+</b> junto a la nota del examen registra la <b>mejora directa</b> (7,00 a 8,99, tope 9,00) o la <b>mejora con refuerzo pedagógico</b> (hasta 6,99, tope 7,00). El proyecto interdisciplinar no tiene mejora.</p>`
+   <p class="sample">${refModo() === 'insumo' ? `<b>Refuerzo pedagógico por insumo</b>: con «+ Refuerzo» bajo una lección, tarea o taller se agrega su columna de refuerzo; esa nota se promedia con la del insumo${niv === 'media' ? ', hasta 7,00' : ''}. Llénala solo a quienes rindieron el refuerzo. (Se cambia en Mi perfil.)` : `<b>Refuerzo pedagógico</b> (Anexo 13): con «+ Refuerzo pedagógico» se agrega al parcial una columna más; la nota de refuerzo se promedia con las notas <b>menores a 7,00</b> del parcial${niv === 'media' ? ' (ese resultado llega hasta 7,00, marcado con ↓)' : ''} y luego con las demás notas del parcial. Llénala solo a quienes rindieron el refuerzo.`}<br>El botón <b>+</b> junto a la nota del examen registra la <b>mejora directa</b> (7,00 a 8,99, tope 9,00) o la <b>mejora con refuerzo pedagógico</b> (hasta 6,99, tope 7,00). El proyecto interdisciplinar no tiene mejora.</p>`
    : `<p class="vacio">Aún no hay insumos en este trimestre. Agrega el primero a la izquierda: elige <b>Primer parcial</b>, <b>Segundo parcial</b> o <b>Sumativas del período</b> y escribe su nombre (por ejemplo, «Lección 1»).</p>`}
   </div>
   <div class="panel riesgo" id="riesgo"></div>
@@ -1748,7 +1758,7 @@ function pintarFila(estId) {
   const set = (sel, v) => { const el = app.querySelector(sel); if (el) { el.textContent = f2(v); el.classList.toggle('bajo', bajo(v)); } };
   set(`[data-pf="${estId}"]`, r?.F); set(`[data-ps="${estId}"]`, r?.S); set(`[data-pt="${estId}"]`, r?.p);
   set(`[data-pp1="${estId}"]`, r?.P1); set(`[data-pp2="${estId}"]`, r?.P2);
-  [1, 2].forEach(k => { const el = app.querySelector(`[data-pp${k}="${estId}"]`); if (el && r?.['R' + k]) { el.textContent += ' ↓'; el.title = 'Con refuerzo pedagógico: la calificación del parcial llega hasta 7,00 (Anexo 13)'; } });
+  [1, 2].forEach(k => { const el = app.querySelector(`[data-pp${k}="${estId}"]`); if (el && r?.['R' + k]) { el.textContent += ' ↓'; el.title = 'Con refuerzo pedagógico: el promedio de las notas bajas con el refuerzo llegó al tope de 7,00'; } });
   const l = app.querySelector(`[data-pl="${estId}"]`); if (l) l.textContent = r ? cualitativa(r.p, formato())?.sigla || '' : '';
   // Resultado del refuerzo por insumo, debajo de su casilla
   app.querySelectorAll(`tr[data-fila="${estId}"] input.nota`).forEach(inp => {
