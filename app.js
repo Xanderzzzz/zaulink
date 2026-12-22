@@ -161,7 +161,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 55;
+const VERSION = 56;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -837,7 +837,8 @@ const nombreRefDe = x => 'Refuerzo de ' + x.nombre;
 const baseDeRef = x => !esRef(x) ? null : D.actividades.find(a => a.id === x.refuerzo_de)
   || D.actividades.find(a => a.curso_id === x.curso_id && a.asignatura_id === x.asignatura_id && a.trimestre === x.trimestre && !esRef(a) && secDe(a) === secDe(x) && norm(nombreRefDe(a)) === norm(x.nombre)) || null;
 const refDeInsumo = x => D.actividades.find(a => esRef(a) && baseDeRef(a)?.id === x.id) || null;
-const nivelDe = c => curso(c)?.nivel === 'elemental' ? 'elemental' : 'media';
+// ZauLink trabaja con Básica Media, Básica Superior y Bachillerato (70 % formativa y 30 % sumativa)
+const nivelDe = () => 'media';
 const actsDe = (c, a, t) => D.actividades.filter(x => x.curso_id === c && x.asignatura_id === a && x.trimestre === t)
   .sort((x, y) => { const ox = baseDeRef(x)?.orden ?? x.orden, oy = baseDeRef(y)?.orden ?? y.orden, bx = baseDeRef(x) ? 1 : 0, by = baseDeRef(y) ? 1 : 0;
     return (ORDEN_SEC[secDe(x)] - ORDEN_SEC[secDe(y)]) || (ox - oy) || (bx - by) || String(x.creado).localeCompare(String(y.creado)); });
@@ -897,7 +898,6 @@ function usoMejoras(c, estId, asigId, tipo, sinContar) {
 // Nota del trimestre según el nivel del curso (todo truncado a dos decimales)
 //  · Media, Superior y Bachillerato: formativa (promedio de todos los aportes del 1.er y 2.º parcial) × 70 %
 //    + sumativa del período × 30 %. Si solo hay una parte, se muestra esa mientras tanto.
-//  · Básica Elemental: promedio simple de los promedios del 1.er parcial, 2.º parcial y sumativas del período.
 function promTri(c, a, t, estId) {
   const todas = actsDe(c, a, t);
   // Refuerzo por insumo: la nota del insumo pasa a ser el promedio con su refuerzo (hasta 7,00 en Media, Superior y Bachillerato)
@@ -926,8 +926,7 @@ function promTri(c, a, t, estId) {
   const F = P1 == null && P2 == null ? null : r2(((P1 ?? 0) * (P1 == null ? 0 : n1) + (P2 ?? 0) * (P2 == null ? 0 : n2)) / ((P1 == null ? 0 : n1) + (P2 == null ? 0 : n2)));
   const R1 = !!cap[1], R2 = !!cap[2];
   let p;
-  if (nivelDe(c) === 'elemental') p = r2(prom([P1, P2, S].filter(v => v != null)));
-  else p = F != null && S != null ? r2(r2(F * pesoF()) + r2(S * (1 - pesoF()))) : (F ?? S);
+  p = F != null && S != null ? r2(r2(F * pesoF()) + r2(S * (1 - pesoF()))) : (F ?? S);
   return { p, F, S, P1, P2, R1, R2, n: conNota.length, notas: conNota };
 }
 function promAnual(c, a, estId) {
@@ -1506,8 +1505,7 @@ function vNotas() {
   const lado = `<div class="panel side">
    <h2>Calificaciones</h2>
    <div><b class="lbl">Curso / paralelo</b><div class="cursos">${D.cursos.map(x => `<button data-ncurso="${x.id}" aria-pressed="${x.id === c}">${esc(x.nombre)}</button>`).join('')}</div></div>
-   <label>Nivel del curso<select id="n-nivel"><option value="media" ${niv === 'media' ? 'selected' : ''}>Básica Media, Superior o Bachillerato</option><option value="elemental" ${niv === 'elemental' ? 'selected' : ''}>Básica Elemental</option></select></label>
-   <p class="sample" style="margin-top:-6px">${niv === 'elemental' ? 'Nota del trimestre: promedio simple de los dos parciales y de las evaluaciones sumativas del período.' : `Nota del trimestre: formativa ${r2(pesoF() * 100)} % (primer y segundo parcial) y sumativa ${r2(100 - pesoF() * 100)} %.`}</p>
+   <p class="sample">Básica Media, Básica Superior y Bachillerato. Nota del trimestre: formativa ${r2(pesoF() * 100)} % (primer y segundo parcial) y sumativa ${r2(100 - pesoF() * 100)} % (evaluaciones sumativas del período académico).</p>
    <label>Asignatura / módulo<select id="n-asig">${D.asignaturas.map(x => `<option value="${x.id}" ${x.id === a ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
    <div><b class="lbl">Trimestre</b><div class="cursos">${[1, 2, 3].map(n => `<button data-ntri="${n}" aria-pressed="${n === t}">${n}.º</button>`).join('')}<button data-ntri="A" aria-pressed="${anual}">Año y supletorio</button></div></div>
    ${anual ? '' : `<form id="f-act" class="grid1">
@@ -1609,7 +1607,7 @@ function vistaAnual(c, a, ests) {
   const celdaT = v => `<td class="calc ${v != null && v < umbral() ? 'bajo' : ''}">${v == null ? '—' : f2(v)}</td>`;
   return `<div class="panel">
    <h2>${esc(asignatura(a)?.nombre || '')} · ${esc(curso(c)?.nombre || '')} · año lectivo</h2>
-   <p class="sample" style="margin:0">Promedio final: promedio simple de los tres trimestres, truncado a dos decimales. ${niv === 'media' ? 'Con un promedio final de 4,01 a 6,99 el estudiante rinde la <b>evaluación supletoria</b>; si obtiene 7,00 o más, su nota final se registra como 7,00.' : 'En Básica Elemental no hay evaluación supletoria.'}</p>
+   <p class="sample" style="margin:0">Promedio final: promedio simple de los tres trimestres, truncado a dos decimales. Con un promedio final de 4,01 a 6,99 el estudiante rinde la <b>evaluación supletoria</b>; si obtiene 7,00 o más, su nota final se registra como 7,00.</p>
    ${filas.some(f => f.r) ? `<p style="margin:0">Aprueban: <b>${cuenta('aprobado')}</b>${niv === 'media' ? ` · Rinden supletorio: <b>${cuenta('supletorio')}</b>` : ''} · No alcanzan: <b>${cuenta('noaprueba')}</b>${cuenta('curso') ? ` · Año en curso: <b>${cuenta('curso')}</b>` : ''}</p>` : ''}
    <div class="scroll cuadro"><table class="tnotas"><thead><tr><th class="fijo">Estudiante</th><th class="calc">1.er trim.</th><th class="calc">2.º trim.</th><th class="calc">3.er trim.</th><th class="calc">Promedio final</th>${niv === 'media' ? '<th class="calc">Supletorio</th>' : ''}<th class="calc">Nota final</th><th class="calc">Escala</th><th>Estado</th><th></th></tr></thead><tbody>
    ${filas.map(({ e, ts, r }) => `<tr><td class="fijo">${esc(e.nombre)}</td>${ts.map(celdaT).join('')}${celdaT(r?.an)}
@@ -1821,7 +1819,7 @@ async function abrirInforme(estId) {
   render(); scrollTo(0, 0);
 }
 // ---------- FORMATO DEL INFORME (cada docente define el suyo) ----------
-// Escala cualitativa del Instructivo de evaluación estudiantil 2026 (Básica Elemental a Bachillerato)
+// Escala cualitativa del Instructivo de evaluación estudiantil 2026 (Básica Media, Superior y Bachillerato)
 const ESCALA_2026 = () => [
   { min: 10, sigla: 'A+', texto: 'Destreza o aprendizaje alcanzado' },
   { min: 9, sigla: 'A-', texto: 'Destreza o aprendizaje alcanzado' },
@@ -1912,7 +1910,7 @@ function htmlInforme(d, F, opciones = {}) {
    </tbody></table></div>
    ${M.cualitativa ? `<p class="sample inf-escala">${leyendaEscala(F)}</p>` : ''}
    ${d.filas.some(f => f.sup != null) ? `<p class="sample">Incluye evaluación supletoria: ${d.filas.filter(f => f.sup != null).map(f => `${esc(f.nombre)} (${f2(f.sup)})`).join(', ')}. Con 7,00 o más en la supletoria, la nota final se registra como 7,00.</p>` : ''}
-   ${M.metodo ? `<p class="sample">${d.nivel === 'elemental' ? 'Nota trimestral: promedio simple del primer parcial, segundo parcial y evaluaciones sumativas del período académico.' : `Nota trimestral: evaluación formativa (primer y segundo parcial) ${r2(pesoF() * 100)} % y evaluaciones sumativas del período académico ${r2(100 - pesoF() * 100)} %.`} Promedio: media de los trimestres con notas. Valores truncados a dos decimales, sin redondeo. Nota mínima: ${f2(umbral())}/10.</p>` : ''}
+   ${M.metodo ? `<p class="sample">${`Nota trimestral: evaluación formativa (primer y segundo parcial) ${r2(pesoF() * 100)} % y evaluaciones sumativas del período académico ${r2(100 - pesoF() * 100)} %.`} Promedio: media de los trimestres con notas. Valores truncados a dos decimales, sin redondeo. Nota mínima: ${f2(umbral())}/10.</p>` : ''}
    ${M.detalle ? d.filas.map(f => f.det.map(x => `<details class="inf-det"><summary>${esc(f.nombre)} · ${x.t}.º trimestre · ${f2(x.p)}</summary><ul>${x.notas.map(n => `<li>${esc(n.nombre)} <small>(${n.tipo}, ${esc(fechaCorta(n.fecha))})</small>: <b>${f2(n.v)}</b></li>`).join('')}</ul></details>`).join('')).join('') : ''}`
    : '<p class="vacio">Aún no hay calificaciones registradas para este curso.</p>'}
    ${M.comunicados ? `<h2>Comunicados enviados al representante (${d.coms.length})</h2>
