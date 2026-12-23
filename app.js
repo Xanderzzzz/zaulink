@@ -95,7 +95,7 @@ function leerNomina(filas) {
 // ---------- estado ----------
 let CONTACTO = null, LIMITES = null, GMAIL_CONFIG = false, BETA = false;
 let sb = null, sesion = null;
-const D = { word: null, perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [], actividades: [], alertas: [], notas: {}, mej: {}, sup: {} };
+const D = { word: null, perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [], actividades: [], alertas: [], notas: {}, mej: {}, sup: {}, ntri: {} };
 const U = { plTab: 'comunicados', fmt: null, fmtCambios: false, fmtFoco: 'intro', nCurso: null, nAsig: null, nTri: 1, infEst: null, infVolver: null, infObs: {}, tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
 
 const curso = id => D.cursos.find(c => c.id === id);
@@ -161,7 +161,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 57;
+const VERSION = 58;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -230,7 +230,7 @@ async function cargarTodo(silencioso) {
       todo(() => sb.from('alertas').select('*').order('creado', { ascending: false })).catch(() => []),
       Promise.resolve(null),   // (el Word institucional general se retiró; ahora hay formatos personalizados por institución)
     ]);
-    Object.assign(D, { perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word, notas: {}, mej: {}, sup: {} });
+    Object.assign(D, { perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word, notas: {}, mej: {}, sup: {}, ntri: {} });
     await cargarConvs();
     if (silencioso) {
       U.cursoId = curso(U.cursoId) ? U.cursoId : cursos[0]?.id || null;
@@ -855,7 +855,9 @@ async function cargarNotas(cursoId, forzar) {
   });
   const sp = new Map();
   try { (await todo(() => sb.from('supletorios').select('estudiante_id,asignatura_id,nota').eq('curso_id', cursoId))).forEach(f => sp.set(f.asignatura_id + '|' + f.estudiante_id, Number(f.nota))); } catch {}
-  D.notas[cursoId] = m; D.mej[cursoId] = mj; D.sup[cursoId] = sp;
+  const nt = new Map();
+  try { (await todo(() => sb.from('notas_trimestre').select('estudiante_id,asignatura_id,trimestre,nota').eq('curso_id', cursoId))).forEach(f => nt.set(f.asignatura_id + '|' + f.trimestre + '|' + f.estudiante_id, Number(f.nota))); } catch {}
+  D.notas[cursoId] = m; D.mej[cursoId] = mj; D.sup[cursoId] = sp; D.ntri[cursoId] = nt;
 }
 const nota = (c, actId, estId) => D.notas[c]?.get(actId + '|' + estId);
 
@@ -898,7 +900,11 @@ function usoMejoras(c, estId, asigId, tipo, sinContar) {
 // Nota del trimestre según el nivel del curso (todo truncado a dos decimales)
 //  · Media, Superior y Bachillerato: formativa (promedio de todos los aportes del 1.er y 2.º parcial) × 70 %
 //    + sumativa del período × 30 %. Si solo hay una parte, se muestra esa mientras tanto.
+// Nota trimestral traída del Excel del docente (reemplaza al cálculo por insumos de ese trimestre)
+const notaImp = (c, a, t, estId) => D.ntri[c]?.get(a + '|' + t + '|' + estId) ?? null;
 function promTri(c, a, t, estId) {
+  const imp = notaImp(c, a, t, estId);
+  if (imp != null) return { p: imp, F: null, S: null, P1: null, P2: null, imp: true, n: 1, notas: [] };
   const todas = actsDe(c, a, t);
   // Refuerzo por insumo: la nota del insumo pasa a ser el promedio con su refuerzo (hasta 7,00 en Media, Superior y Bachillerato)
   const conRefI = x => { const v = notaE(c, x, estId), r = refDeInsumo(x), rv = r ? nota(c, r.id, estId) : null;
@@ -1508,6 +1514,7 @@ function vNotas() {
    <p class="sample">Básica Media, Básica Superior y Bachillerato. Nota del trimestre: formativa ${r2(pesoF() * 100)} % (primer y segundo parcial) y sumativa ${r2(100 - pesoF() * 100)} % (evaluaciones sumativas del período académico).</p>
    <label>Asignatura / módulo<select id="n-asig">${D.asignaturas.map(x => `<option value="${x.id}" ${x.id === a ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
    <div><b class="lbl">Trimestre</b><div class="cursos">${[1, 2, 3].map(n => `<button data-ntri="${n}" aria-pressed="${n === t}">${n}.º</button>`).join('')}<button data-ntri="A" aria-pressed="${anual}">Año y supletorio</button></div></div>
+   <button type="button" data-pegar="1" ${U.pegar ? 'aria-pressed="true"' : ''}>Pegar notas trimestrales desde mi Excel</button>
    ${anual ? '' : `<form id="f-act" class="grid1">
     <b class="lbl">Nuevo insumo</b>
     <div class="cursos secs">${[1, 2, 'S'].map(k => `<button type="button" data-nasec="${k}" aria-pressed="${String(sec) === String(k)}">${k === 'S' ? 'Sumativas del período' : SEC[k]}</button>`).join('')}</div>
@@ -1530,6 +1537,7 @@ function vNotas() {
    </div>`}
    <p class="sample">Nota mínima: <b>${f2(umbral())}</b> · Aviso automático: <b>${p.alerta_auto ? 'activado' : 'desactivado'}</b>. Puedes cambiarlo en Mi perfil.</p>
   </div>`;
+  if (U.pegar) { app.innerHTML = avisoLicencia() + `<div class="notas">${lado}${panelPegar(c, a, ests)}</div>`; $('peg-txt')?.focus(); return; }
   if (anual) { app.innerHTML = avisoLicencia() + `<div class="notas">${lado}${vistaAnual(c, a, ests)}</div>`; return; }
   const acts = actsDe(c, a, t), grupos = [1, 2, 'S'].map(k => [k, acts.filter(x => secDe(x) === k)]).filter(([, v]) => v.length);
   const conF = niv === 'media' && grupos.some(([k]) => k !== 'S');
@@ -1544,13 +1552,14 @@ function vNotas() {
   <div class="panel">
    <h2>${esc(asignatura(a)?.nombre || '')} · ${esc(curso(c)?.nombre || '')} · ${t}.º trimestre</h2>
    ${vistaNotasArchivo()}
+   ${bloqueImportadas(c, a, t, ests, acts.length)}
    ${panelMejora()}
    ${acts.length ? `<div class="scroll cuadro"><table class="tnotas"><thead><tr><th class="fijo" rowspan="2">Estudiante</th>${fila1}<th class="calc" rowspan="2">Nota trimestre</th><th class="calc" rowspan="2">Escala</th><th rowspan="2"></th></tr><tr>${fila2}</tr></thead><tbody>
    ${ests.map(e => `<tr data-fila="${e.id}"><td class="fijo">${esc(e.nombre)}</td>${grupos.map(([k, v]) => v.map(x => celda(x, e)).join('') + `<td class="calc" data-${pcol(k)}="${e.id}"></td>`).join('')}${conF ? `<td class="calc" data-pf="${e.id}"></td>` : ''}<td class="calc fuerte" data-pt="${e.id}"></td><td class="calc letra" data-pl="${e.id}"></td><td><button class="sm" data-informe="${e.id}">Informe</button></td></tr>`).join('')}
    </tbody></table></div>
    <p class="sample">Escribe la nota y pasa a la siguiente con Enter. Se guarda sola. Promedios truncados a dos decimales, sin redondeo. En rojo, los menores a ${f2(umbral())}.</p>
    <p class="sample">${refModo() === 'insumo' ? `<b>Refuerzo pedagógico por insumo</b>: con «+ Refuerzo» bajo una lección, tarea o taller se agrega su columna de refuerzo; esa nota se promedia con la del insumo${niv === 'media' ? ', hasta 7,00' : ''}. Llénala solo a quienes rindieron el refuerzo. (Se cambia en Mi perfil.)` : `<b>Refuerzo pedagógico</b> (Anexo 13): con «+ Refuerzo pedagógico» se agrega al parcial una columna más; la nota de refuerzo se promedia con las notas <b>menores a 7,00</b> del parcial${niv === 'media' ? ' (ese resultado llega hasta 7,00, marcado con ↓)' : ''} y luego con las demás notas del parcial. Llénala solo a quienes rindieron el refuerzo.`}<br>El botón <b>+</b> junto a la nota del examen registra la <b>mejora directa</b> (7,00 a 8,99, tope 9,00) o la <b>mejora con refuerzo pedagógico</b> (hasta 6,99, tope 7,00). El proyecto interdisciplinar no tiene mejora.</p>`
-   : `<p class="vacio">Aún no hay insumos en este trimestre. Agrega el primero a la izquierda: elige <b>Primer parcial</b>, <b>Segundo parcial</b> o <b>Sumativas del período</b> y escribe su nombre (por ejemplo, «Lección 1»).</p>`}
+   : ests.some(e => notaImp(c, a, t, e.id) != null) ? '' : `<p class="vacio">Aún no hay insumos en este trimestre. Si ya tienes la nota final del trimestre en tu Excel, toca <b>Pegar notas trimestrales desde mi Excel</b>. Si no, agrega el primer insumo a la izquierda: elige <b>Primer parcial</b>, <b>Segundo parcial</b> o <b>Sumativas del período</b> y escribe su nombre (por ejemplo, «Lección 1»).</p>`}
   </div>
   <div class="panel riesgo" id="riesgo"></div>
   </div>`;
@@ -1639,6 +1648,107 @@ async function guardarSupletorio(el) {
   } catch (err) { toast(/supletorio/i.test(String(err?.message)) ? 'Falta actualizar la base de datos: ejecuta supabase/12_instructivo_2026.sql en Supabase.' : errorTxt(err)); el.value = f2(antes); return; }
   vNotas();
 }
+// ---------- NOTAS TRIMESTRALES DESDE EL EXCEL DEL DOCENTE ----------
+function bloqueImportadas(c, a, t, ests, hayActs) {
+  const n = ests.filter(e => notaImp(c, a, t, e.id) != null).length;
+  if (!n) return '';
+  return `<div class="impx">
+   <h3>Notas del ${t}.º trimestre traídas de tu Excel</h3>
+   <p class="sample" style="margin:0">${n} de ${ests.length} estudiantes tienen esta nota. ${hayActs ? '<b>Reemplaza al cálculo por insumos</b> de la tabla de abajo. ' : ''}Puedes corregir o completar una nota aquí; se guarda sola.</p>
+   <div class="scroll"><table class="tnotas"><thead><tr><th class="fijo">Estudiante</th><th class="calc">Nota del trimestre</th><th class="calc">Escala</th></tr></thead><tbody>
+   ${ests.map(e => { const v = notaImp(c, a, t, e.id); return `<tr><td class="fijo">${esc(e.nombre)}</td><td class="cn"><input class="nota nimp" data-imp="${e.id}" inputmode="decimal" value="${f2(v)}" aria-label="Nota del trimestre de ${esc(e.nombre)}"></td><td class="calc letra">${v == null ? '' : esc(cualitativa(v, formato())?.sigla || '')}</td></tr>`; }).join('')}
+   </tbody></table></div>
+   <p><button class="sm" data-quitarimp="1">${U.armado === 'imp' ? '¿Seguro? Toca otra vez para quitar' : 'Quitar las notas traídas de Excel de este trimestre'}</button></p>
+  </div>`;
+}
+// Lee lo pegado (o el archivo) y adivina la columna de nombres y las de notas
+function analizarPegado(filas) {
+  filas = filas.map(r => r.map(x => String(x ?? '').trim())).filter(r => r.some(Boolean));
+  if (!filas.length) return null;
+  const ncol = Math.max(...filas.map(r => r.length));
+  const num = v => /^\d{1,2}([.,]\d+)?$/.test(v) && Number(v.replace(',', '.')) <= 10;
+  const letras = v => /[a-záéíóúñ]{3,}/i.test(v);
+  const col = j => filas.map(r => r[j] || '');
+  const nombres = [], notas = [];
+  for (let j = 0; j < ncol; j++) {
+    const v = col(j), conLetras = v.filter(letras).length, conNum = v.filter(num).length;
+    const consecutivo = v.filter(num).every((x, i, arr) => i === 0 || Number(x) === Number(arr[i - 1]) + 1) && v.filter(num).length > 2 && v.filter(num).every(x => /^\d+$/.test(x));
+    if (conLetras >= Math.max(1, v.length * 0.6)) nombres.push(j);
+    else if (!consecutivo && conNum >= Math.max(1, (v.length - 1) * 0.5)) notas.push(j);
+  }
+  if (!nombres.length || !notas.length) return { error: 'No encuentro una columna con los nombres y otra con las notas. Copia desde tu Excel al menos dos columnas: apellidos y nombres, y la nota del trimestre.' };
+  const cab = !notas.some(j => num(filas[0][j] || '')) ? filas[0] : null;
+  const datos = (cab ? filas.slice(1) : filas).map(r => ({ nombre: nombres.map(j => r[j] || '').join(' ').trim(), vals: notas.map(j => r[j] || '') })).filter(r => r.nombre);
+  const titulo = j => cab ? cab[j] : '';
+  const adivina = (j, i) => { const h = norm(titulo(j)); return /3|terc/.test(h) ? 3 : /2|segund/.test(h) ? 2 : /1|primer/.test(h) ? 1 : notas.length === 1 ? (typeof U.nTri === 'number' ? U.nTri : 1) : i < 3 ? i + 1 : 0; };
+  return { notas, titulos: notas.map(titulo), datos, mapa: notas.map(adivina) };
+}
+function emparejarEst(ests, nombre) {
+  const lim = x => norm(x).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const k = lim(nombre); if (!k) return null;
+  const exacto = ests.filter(e => lim(e.nombre) === k); if (exacto.length === 1) return exacto[0];
+  const tk = k.split(' ');
+  const parcial = ests.filter(e => { const te = lim(e.nombre).split(' '); if (te.length < 3 && tk.length < 3) return false;
+    const [cor, lar] = te.length <= tk.length ? [te, new Set(tk)] : [tk, new Set(te)]; return cor.every(w => lar.has(w)); });
+  return parcial.length === 1 ? parcial[0] : null;
+}
+function panelPegar(c, a, ests) {
+  const R = U.pegData;
+  let vista = '';
+  if (R?.error) vista = `<p class="nota">${esc(R.error)}</p>`;
+  else if (R) {
+    const usados = new Set();
+    const filas = R.datos.map(d => { const e = emparejarEst(ests, d.nombre); const ok = e && !usados.has(e.id); if (ok) usados.add(e.id); return { ...d, e: ok ? e : null }; });
+    const faltan = ests.filter(e => !usados.has(e.id));
+    const val = v => { const n = Number(String(v).replace(',', '.')); return String(v).trim() && isFinite(n) && n >= 0 && n <= 10 ? r2(n) : null; };
+    const cuenta = filas.filter(f => f.e).reduce((s, f) => s + R.mapa.filter((m, i) => m && val(f.vals[i]) != null).length, 0);
+    U.pegFilas = filas;
+    vista = `<div class="row" style="gap:10px">${R.notas.map((_, i) => `<label style="flex:1 1 160px">Columna «${esc(R.titulos[i] || 'nota ' + (i + 1))}» es del<select data-pegmapa="${i}"><option value="0">No usar</option>${[1, 2, 3].map(n => `<option value="${n}" ${R.mapa[i] === n ? 'selected' : ''}>${n}.º trimestre</option>`).join('')}</select></label>`).join('')}</div>
+     <p style="margin:6px 0">Emparejados: <b>${filas.filter(f => f.e).length}</b> de ${filas.length} filas de tu Excel · Notas que se guardarán: <b>${cuenta}</b></p>
+     <div class="scroll cuadro"><table class="tnotas"><thead><tr><th class="fijo">En tu Excel</th><th>En ZauLink</th>${R.notas.map((_, i) => `<th class="calc">${R.mapa[i] ? R.mapa[i] + '.º trim.' : '—'}</th>`).join('')}</tr></thead><tbody>
+     ${filas.map(f => `<tr><td class="fijo">${esc(f.nombre)}</td><td>${f.e ? esc(f.e.nombre) : '<span class="estado no">Sin pareja</span>'}</td>${f.vals.map((v, i) => `<td class="calc ${R.mapa[i] && val(v) == null && String(v).trim() ? 'bajo' : ''}">${val(v) == null ? esc(v) : f2(val(v))}</td>`).join('')}</tr>`).join('')}
+     </tbody></table></div>
+     ${faltan.length ? `<p class="sample">Estudiantes de ZauLink que no están en lo pegado (${faltan.length}): ${faltan.map(e => esc(e.nombre)).join(', ')}.</p>` : ''}
+     <p class="sample">Las filas «Sin pareja» no se guardan: revisa que el nombre esté escrito igual en ZauLink. Las notas guardadas reemplazan al cálculo por insumos de ese trimestre.</p>
+     <div class="row"><button class="pri" id="peg-guardar" ${cuenta ? '' : 'disabled'}>Guardar ${cuenta} notas</button><button data-pegar="0">Cancelar</button></div>`;
+  }
+  return `<div class="panel">
+   <h2>Pegar notas trimestrales · ${esc(asignatura(a)?.nombre || '')} · ${esc(curso(c)?.nombre || '')}</h2>
+   <p style="margin:0">En tu Excel selecciona las columnas de <b>apellidos y nombres</b> y de la <b>nota del trimestre</b> (puedes incluir los tres trimestres), cópialas con <b>Ctrl + C</b> y pégalas aquí con <b>Ctrl + V</b>.</p>
+   <textarea id="peg-txt" rows="5" placeholder="Pega aquí desde tu Excel">${esc(U.pegTxt || '')}</textarea>
+   <label class="subir">O sube tu archivo de Excel<input type="file" id="peg-archivo" accept=".xlsx,.xls,.ods,.csv"></label>
+   ${vista}
+   ${R ? '' : '<div class="row"><button data-pegar="0">Cancelar</button></div>'}
+  </div>`;
+}
+async function guardarPegado() {
+  const R = U.pegData, c = U.nCurso, a = U.nAsig;
+  const val = v => { const n = Number(String(v).replace(',', '.')); return String(v).trim() && isFinite(n) && n >= 0 && n <= 10 ? r2(n) : null; };
+  const filas = [];
+  (U.pegFilas || []).filter(f => f.e).forEach(f => R.mapa.forEach((t, i) => { const v = val(f.vals[i]); if (t && v != null) filas.push({ estudiante_id: f.e.id, asignatura_id: a, trimestre: t, nota: v }); }));
+  if (!filas.length) return;
+  try { for (let i = 0; i < filas.length; i += 200) await q(sb.from('notas_trimestre').upsert(filas.slice(i, i + 200), { onConflict: 'estudiante_id,asignatura_id,trimestre' })); }
+  catch (err) { toast(/notas_trimestre/i.test(String(err?.message)) ? 'Falta actualizar la base de datos: ejecuta supabase/13_notas_trimestre.sql en Supabase.' : errorTxt(err)); return; }
+  filas.forEach(f => D.ntri[c].set(a + '|' + f.trimestre + '|' + f.estudiante_id, f.nota));
+  const ts = [...new Set(filas.map(f => f.trimestre))].sort();
+  U.pegar = false; U.pegData = null; U.pegTxt = ''; U.nTri = ts[0];
+  toast(`✓ Guardadas ${filas.length} notas (${ts.map(t => t + '.º').join(', ')} trimestre)`);
+  vNotas();
+  ests0(c).forEach(e => ts.forEach(t => programarAlerta(e.id, a, t)));
+}
+const ests0 = c => estDe(c);
+async function guardarImportada(el) {
+  const c = U.nCurso, a = U.nAsig, t = U.nTri, estId = el.dataset.imp, txt = el.value.trim().replace(',', '.'), k = a + '|' + t + '|' + estId, antes = D.ntri[c]?.get(k) ?? null;
+  try {
+    if (!txt) { if (antes == null) return; await q(sb.from('notas_trimestre').delete().eq('estudiante_id', estId).eq('asignatura_id', a).eq('trimestre', t)); D.ntri[c].delete(k); }
+    else { const v = Number(txt); if (!isFinite(v) || v < 0 || v > 10) { toast('La nota debe estar entre 0 y 10'); el.value = f2(antes); return; }
+      await q(sb.from('notas_trimestre').upsert({ estudiante_id: estId, asignatura_id: a, trimestre: t, nota: r2(v) }, { onConflict: 'estudiante_id,asignatura_id,trimestre' })); D.ntri[c].set(k, r2(v)); }
+  } catch (err) { toast(/notas_trimestre/i.test(String(err?.message)) ? 'Falta actualizar la base de datos: ejecuta supabase/13_notas_trimestre.sql en Supabase.' : errorTxt(err)); el.value = f2(antes); return; }
+  const fila = el.closest('tr'); const l = fila?.querySelector('.letra'); const v = D.ntri[c].get(k);
+  if (l) l.textContent = v == null ? '' : cualitativa(v, formato())?.sigla || '';
+  el.value = f2(v); pintarFila(estId); pintarRiesgo(); programarAlerta(estId, a, t);
+}
+
 // ---------- SIEE del Ministerio: código con las notas para el botón de autollenado ----------
 async function copiarSIEE(modo) {
   const c = U.nCurso, a = U.nAsig, t = U.nTri;
@@ -2154,7 +2264,7 @@ document.addEventListener('click', async ev => {
   const b = ev.target.closest('button,a'); if (!b) return;
   const d = b.dataset;
   const armados = ['c-borrar', 't-borrar', 't-reset', 'fmt-base', 'w-quitar'];
-  if (U.armado && !armados.includes(b.id) && !d.dele && !d.delact && !d.delasig && !d.convanular && b.id !== 'gm-desconectar') U.armado = '';
+  if (U.armado && !armados.includes(b.id) && !d.dele && !d.delact && !d.delasig && !d.convanular && !d.quitarimp && b.id !== 'gm-desconectar') U.armado = '';
   if (b.id === 'salir') { await sb?.auth.signOut(); Object.assign(U, { estId: null, ex: {}, enviados: {}, ultimo: null, admin: null, tab: 'panel' }); colaWa.length = 0; pintarColaWa(); vLogin(); return; }
   if (b.id === 'reintentar') { cargarTodo(); return; }
   if (d.tab) { U.tab = d.tab; U.claveNueva = null; if (d.tab === 'admin') U.admin = null; render(); scrollTo(0, 0); return; }
@@ -2178,7 +2288,7 @@ document.addEventListener('click', async ev => {
   if (b.id === 'n-plantilla') { b.disabled = true; try { await descargarPlantillaNotas(); } catch (e) { toast(e.message || 'No se pudo crear la plantilla'); } b.disabled = false; return; }
   if (b.id === 'n-importar') { b.disabled = true; try { await importarNotas(); } catch (e) { toast(errorTxt(e)); b.disabled = false; } return; }
   if (b.id === 'n-cancelar') { U.nArchivo = null; vNotas(); return; }
-  if (d.ncurso) { U.nCurso = d.ncurso; U.nArchivo = null; U.mejAbierta = null; vNotas(); return; }
+  if (d.ncurso) { U.nCurso = d.ncurso; U.nArchivo = null; U.mejAbierta = null; U.pegData = null; U.pegTxt = ''; vNotas(); return; }
   if (d.ntri) { U.nTri = d.ntri === 'A' ? 'A' : Number(d.ntri); U.mejAbierta = null; if (U.nTri === 'A') U.nArchivo = null; vNotas(); return; } // el archivo elegido se aplica al trimestre visible
   if (d.nasec) { U.naSec = d.nasec === 'S' ? 'S' : Number(d.nasec); const v = $('na-nombre')?.value; vNotas(); if ($('na-nombre')) { $('na-nombre').value = v || ''; $('na-nombre').focus(); } return; }
   if (d.nasug) { const n = $('na-nombre'); if (n) { const ya = actsDe(U.nCurso, U.nAsig, U.nTri).filter(x => norm(x.nombre).startsWith(norm(d.nasug))).length; n.value = d.nasug + (ya ? ' ' + (ya + 1) : ''); n.focus(); } return; }
@@ -2193,6 +2303,16 @@ document.addEventListener('click', async ev => {
     D.actividades.push(x); vNotas(); return;
   }
   if (d.siee) { await copiarSIEE(d.siee); return; }
+  if (d.pegar) { U.pegar = d.pegar === '1' && !U.pegar; U.pegData = null; U.pegTxt = ''; U.mejAbierta = null; vNotas(); return; }
+  if (b.id === 'peg-guardar') { b.disabled = true; await guardarPegado(); return; }
+  if (d.quitarimp) {
+    if (U.armado !== 'imp') { U.armado = 'imp'; vNotas(); setTimeout(() => { if (U.armado === 'imp') { U.armado = null; } }, 6000); return; }
+    U.armado = null;
+    try { await q(sb.from('notas_trimestre').delete().in('estudiante_id', estDe(U.nCurso).map(e => e.id)).eq('asignatura_id', U.nAsig).eq('trimestre', U.nTri)); }
+    catch (err) { toast(errorTxt(err)); return; }
+    [...D.ntri[U.nCurso].keys()].filter(k => k.startsWith(U.nAsig + '|' + U.nTri + '|')).forEach(k => D.ntri[U.nCurso].delete(k));
+    toast('Notas traídas de Excel quitadas'); vNotas(); return;
+  }
   if (d.mej) { U.mejAbierta = U.mejAbierta === d.mej ? null : d.mej; vNotas(); $('mejpanel')?.scrollIntoView({ block: 'nearest' }); return; }
   if (b.id === 'mej-guardar') { b.disabled = true; await guardarMejora(false); return; }
   if (b.id === 'mej-quitar') { b.disabled = true; await guardarMejora(true); return; }
@@ -2519,6 +2639,15 @@ document.addEventListener('change', async ev => {
   }
   if (el.dataset?.logo && el.files?.[0]) { try { U.fmt[el.dataset.logo] = await leerLogo(el.files[0]); U.fmtCambios = true; vFormatoInforme(); } catch (e) { toast(e.message); } return; }
   if (el.dataset?.sup) { guardarSupletorio(el); return; }
+  if (el.dataset?.imp) { guardarImportada(el); return; }
+  if (el.dataset?.pegmapa != null && U.pegData) { U.pegData.mapa[Number(el.dataset.pegmapa)] = Number(el.value); vNotas(); return; }
+  if (id === 'peg-archivo' && el.files?.[0]) {
+    try { await cargarXLSX(); const wb = XLSX.read(await el.files[0].arrayBuffer(), { type: 'array' });
+      const hoja = wb.SheetNames.map(n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' })).find(h => analizarPegado(h) && !analizarPegado(h).error) || XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
+      U.pegTxt = ''; U.pegData = analizarPegado(hoja) || { error: 'El archivo está vacío.' }; }
+    catch (e) { U.pegData = { error: e.message || 'No se pudo leer el archivo' }; }
+    vNotas(); return;
+  }
   if (el.classList?.contains('nota')) { guardarNota(el); return; }
   if (id === 'n-nivel') {
     const cu = curso(U.nCurso), antes = cu?.nivel;
@@ -2565,12 +2694,18 @@ document.addEventListener('keydown', ev => {
   if (ev.key === 'Enter' && el.id === 'mej-nota') { ev.preventDefault(); $('mej-guardar')?.click(); return; }
   if (ev.key === 'Enter' && el.classList?.contains('nota')) {
     ev.preventDefault();
-    const sig = el.dataset.sup ? (() => { let tr = el.closest('tr')?.nextElementSibling; while (tr && !tr.querySelector('input.sup')) tr = tr.nextElementSibling; return tr?.querySelector('input.sup'); })()
+    const sig = el.dataset.imp ? el.closest('tr')?.nextElementSibling?.querySelector('input.nimp') : el.dataset.sup ? (() => { let tr = el.closest('tr')?.nextElementSibling; while (tr && !tr.querySelector('input.sup')) tr = tr.nextElementSibling; return tr?.querySelector('input.sup'); })()
       : el.closest('tr')?.nextElementSibling?.querySelector(`input.nota[data-act="${el.dataset.act}"]`);
     if (sig) { sig.focus(); sig.select(); } else el.blur();
   }
 });
 document.addEventListener('input', ev => {
+  if (ev.target.id === 'peg-txt') {
+    clearTimeout(U.pegT); U.pegT = setTimeout(() => {
+      U.pegTxt = ev.target.value; const filas = U.pegTxt.split(/\r?\n/).map(l => l.split(/\t|;/));
+      U.pegData = U.pegTxt.trim() ? analizarPegado(filas) : null; vNotas(); const t = $('peg-txt'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+    }, 350);
+  }
   if (ev.target.id === 'mej-nota' && U.mejAbierta) {
     const [actId, estId] = U.mejAbierta.split('|'), n = nota(U.nCurso, actId, estId), x = D.actividades.find(v => v.id === actId);
     const m = Number(ev.target.value.trim().replace(',', '.')), tipo = mejoraDe(U.nCurso, actId, estId)?.tipo || tipoMejora(x, n);
