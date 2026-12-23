@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 62;
+const VERSION = 63;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -363,6 +363,44 @@ function bannerCitas() {
    ${atras.length ? `<h3 style="margin:6px 0 0">Pendientes de marcar (${atras.length})</h3><p class="sample" style="margin:0">Citas de días anteriores: marca si el representante asistió.</p>${atras.slice(0, 4).map(c => filaCita(c)).join('')}${atras.length > 4 ? `<button class="sm" data-tab="atencion">Ver las ${atras.length} en Atención a padres</button>` : ''}` : ''}
   </div>`;
 }
+// Trae como citas las convocatorias enviadas antes de existir «Atención a padres»:
+// de la tabla de convocatorias (fecha y hora exactas) y del texto de los comunicados de tipo convocatoria.
+function convocatoriasAntiguas() {
+  const ya = new Set(D.citas.map(c => c.comunicado_id).filter(Boolean));
+  // Solo lo enviado antes de la primera cita creada automáticamente (lo posterior ya tiene su cita)
+  const inicio = D.citas.filter(c => c.origen === 'convocatoria' && !c.comunicado_id).map(c => String(c.creado)).sort()[0] || '9999';
+  return D.coms.filter(h => h.estudiante_id && estudiante(h.estudiante_id) && !ya.has(h.id) && !String(h.id).startsWith('tmp') && String(h.creado) < inicio && esConvocatoria(tipo(h.tipo_id)));
+}
+function fechaDeTexto(txt) {
+  const t = norm(txt), meses = MESES.map(m => norm(m));
+  const m = t.match(new RegExp(`(?:${DIAS.map(norm).join('|')}),?\\s+(\\d{1,2})\\s+de\\s+(${meses.join('|')})(?:\\s+(?:de|del)\\s+(\\d{4}))?`));
+  if (!m) return null;
+  const h = t.slice(m.index).match(/\b([01]?\d|2[0-3])[:h.](\d{2})\b/);
+  return { d: Number(m[1]), mes: meses.indexOf(m[2]) + 1, anio: m[3] ? Number(m[3]) : null, hora: h ? `${h[1].padStart(2, '0')}:${h[2]}` : '' };
+}
+async function importarConvocatorias() {
+  const lista = convocatoriasAntiguas();
+  await cargarTextos(lista.map(h => h.id));
+  const claves = new Set(D.citas.map(c => [c.estudiante_id, c.fecha, c.hora].join('|')));
+  const filas = []; let sinFecha = 0;
+  for (const h of lista.sort((a, b) => String(a.creado).localeCompare(String(b.creado)))) {
+    const conv = (D.convs || []).find(c => c.estudiante_id === h.estudiante_id && c.tipo_id === h.tipo_id && String(c.creado || '').slice(0, 10) === String(h.creado).slice(0, 10));
+    let fecha = conv?.fecha_reunion, hora = conv?.hora_reunion || '';
+    if (!fecha) {
+      const f = fechaDeTexto(U.textos?.[h.id]?.cuerpo || '');
+      if (!f) { sinFecha++; continue; }
+      const env = new Date(h.creado); let anio = f.anio || env.getFullYear();
+      if (!f.anio && f.mes < env.getMonth() + 1) anio++;   // reunión en enero enviada en diciembre
+      fecha = `${anio}-${String(f.mes).padStart(2, '0')}-${String(f.d).padStart(2, '0')}`; hora = f.hora;
+    }
+    const k = [h.estudiante_id, fecha, hora].join('|');
+    if (claves.has(k)) continue; claves.add(k);
+    filas.push({ estudiante_id: h.estudiante_id, comunicado_id: h.id, motivo: h.tipo_nombre || tipo(h.tipo_id)?.nombre || 'Convocatoria', fecha, hora, estado: 'pendiente', origen: 'convocatoria' });
+  }
+  for (let i = 0; i < filas.length; i += 100) { const r = await q(sb.from('citas').insert(filas.slice(i, i + 100)).select()); D.citas.push(...r); }
+  U.importadas = true;
+  toast(filas.length ? `✓ Se trajeron ${filas.length} convocatorias. Marca si el representante asistió.${sinFecha ? ` (${sinFecha} sin fecha reconocible)` : ''}` : 'No había convocatorias anteriores nuevas por traer.');
+}
 function vAtencion() {
   if (U.atDoc) return vAtencionDoc();
   if (!D.citasOk) { app.innerHTML = avisoLicencia() + `<div class="panel"><h2>Atención a padres</h2><p>Para usar esta sección, ejecuta <b>supabase/15_atencion_padres.sql</b> en Supabase (una sola vez) y vuelve a entrar.</p></div>`; return; }
@@ -387,6 +425,7 @@ function vAtencion() {
    <div class="row">
     <button class="pri" data-atnuevo="1">Registrar atención sin convocatoria</button>
     <button data-atdoc="registro">Descargar registro (PDF)${esPro() ? '' : ' ' + CANDADO}</button>
+    ${!U.importadas && convocatoriasAntiguas().length ? `<button data-atimportar="1">Traer convocatorias enviadas antes</button>` : ''}
    </div>
    <div class="campos4">
     <label>Curso<select id="atf-curso"><option value="">Todos</option>${D.cursos.map(c => `<option value="${c.id}" ${c.id === f.curso ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></label>
@@ -2448,6 +2487,7 @@ document.addEventListener('click', async ev => {
     render(); const t = D.tipos.find(x => x.nombre === c.motivo); setTimeout(() => document.querySelector(`[data-send="${t?.id}"]`)?.scrollIntoView({ block: 'center' }), 50);
     toast('Elige la nueva fecha y hora y envía la convocatoria: la cita anterior quedará como reprogramada.'); return;
   }
+  if (d.atimportar) { b.disabled = true; b.textContent = 'Trayendo…'; try { await importarConvocatorias(); } catch (err) { toast(errorTxt(err)); } vAtencion(); return; }
   if (d.atnuevo) { U.atNuevo = d.atnuevo === '1'; render(); return; }
   if (d.atdoc) { if (!esPro()) { vBloqueado('atencion'); scrollTo(0, 0); return; } U.atDoc = d.atdoc; render(); scrollTo(0, 0); return; }
   if (d.atvolver) { U.atDoc = null; render(); return; }
