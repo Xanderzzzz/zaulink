@@ -161,7 +161,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 56;
+const VERSION = 57;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -1518,9 +1518,15 @@ function vNotas() {
    <div class="grid1">
     <b class="lbl">Notas desde Excel</b>
     <button type="button" id="n-plantilla">Descargar plantilla de este trimestre</button>
+
     ${usaWord() ? '<button type="button" id="n-wordzip">Informes en Word de todo el curso (ZIP)</button>' : ''}
     <label class="subir">Subir plantilla con notas<input type="file" id="n-archivo" accept=".xlsx,.xls,.ods,.csv"></label>
     <p class="sample">La plantilla trae los estudiantes de ${esc(curso(c)?.nombre || '')} y los insumos de ${esc(asignatura(a)?.nombre || '')} (${t}.º trimestre). Llénala y súbela.</p>
+   </div>
+   <div class="grid1">
+    <b class="lbl">Subir al SIEE del Ministerio</b>
+    <button type="button" class="pri" data-siee="tri">Copiar notas del ${t}.º trimestre para el SIEE</button>
+    <p class="sample">Copia los promedios del trimestre y pégalos en el SIEE con el botón «ZauLink SIEE» de tu navegador: llena, guarda y acepta por ti. <a href="/siee" target="_blank" rel="noopener">Instalar el botón (una sola vez, en computadora)</a></p>
    </div>`}
    <p class="sample">Nota mínima: <b>${f2(umbral())}</b> · Aviso automático: <b>${p.alerta_auto ? 'activado' : 'desactivado'}</b>. Puedes cambiarlo en Mi perfil.</p>
   </div>`;
@@ -1616,6 +1622,7 @@ function vistaAnual(c, a, ests) {
     <td>${r ? `<span class="estado ${r.estado === 'aprobado' ? 'si' : r.estado === 'curso' ? '' : 'no'}">${ESTADO[r.estado]}</span>` : '—'}</td>
     <td><button class="sm" data-informe="${e.id}">Informe</button></td></tr>`).join('')}
    </tbody></table></div>
+   <p><button class="sm" data-siee="sup">Copiar supletorios para el SIEE</button> <a class="sample" href="/siee" target="_blank" rel="noopener">¿Cómo se usa?</a></p>
    <p class="sample">«Año en curso»: aún faltan notas de algún trimestre. El supletorio solo se habilita cuando el promedio final está entre 4,01 y 6,99.</p>
   </div>`;
 }
@@ -1632,6 +1639,20 @@ async function guardarSupletorio(el) {
   } catch (err) { toast(/supletorio/i.test(String(err?.message)) ? 'Falta actualizar la base de datos: ejecuta supabase/12_instructivo_2026.sql en Supabase.' : errorTxt(err)); el.value = f2(antes); return; }
   vNotas();
 }
+// ---------- SIEE del Ministerio: código con las notas para el botón de autollenado ----------
+async function copiarSIEE(modo) {
+  const c = U.nCurso, a = U.nAsig, t = U.nTri;
+  const e = estDe(c).map(x => {
+    const v = modo === 'sup' ? finalAsig(c, a, x.id)?.sup : promTri(c, a, t, x.id)?.p;
+    return v == null ? null : { n: x.nombre, v: r2(v).toFixed(2) };
+  }).filter(Boolean);
+  if (!e.length) { toast(modo === 'sup' ? 'No hay notas de supletorio para copiar' : 'Este trimestre aún no tiene notas'); return; }
+  const json = JSON.stringify({ t: modo === 'sup' ? 0 : t, s: modo, a: asignatura(a)?.nombre || '', c: curso(c)?.nombre || '', e });
+  const cod = 'ZAULINK-SIEE:' + btoa(unescape(encodeURIComponent(json)));
+  try { await navigator.clipboard.writeText(cod); toast(`✓ Copiadas ${e.length} notas. Abre el SIEE y toca «ZauLink SIEE».`); }
+  catch { window.prompt('Copia este código (Ctrl + C) y pégalo en el SIEE:', cod); }
+}
+
 // Inserta insumos; si la base aún no tiene la columna «parcial», los guarda sin ella
 async function insertarActs(filas) {
   try { return await q(sb.from('actividades').insert(filas).select()); }
@@ -2171,6 +2192,7 @@ document.addEventListener('click', async ev => {
     const [x] = await insertarActs([{ curso_id: bs.curso_id, asignatura_id: bs.asignatura_id, trimestre: bs.trimestre, tipo: 'formativa', parcial: secDe(bs), refuerzo: true, refuerzo_de: bs.id, nombre: nombreRefDe(bs), fecha: iso(new Date()), orden: bs.orden }]);
     D.actividades.push(x); vNotas(); return;
   }
+  if (d.siee) { await copiarSIEE(d.siee); return; }
   if (d.mej) { U.mejAbierta = U.mejAbierta === d.mej ? null : d.mej; vNotas(); $('mejpanel')?.scrollIntoView({ block: 'nearest' }); return; }
   if (b.id === 'mej-guardar') { b.disabled = true; await guardarMejora(false); return; }
   if (b.id === 'mej-quitar') { b.disabled = true; await guardarMejora(true); return; }

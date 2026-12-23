@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Botón ZauLink SIEE · ZauLink</title>
+<meta name="description" content="Sube las notas trimestrales de ZauLink al SIEE del Ministerio sin digitarlas una por una.">
+<style>
+  :root { --menta:#b8f5d0; --negro:#0b0b0b; --gris:#4a4a4a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--negro); background:#fff; line-height:1.6; }
+  header { background:var(--menta); padding:28px 20px; }
+  header .in, main { max-width:780px; margin:0 auto; }
+  header a { color:var(--negro); font-weight:800; font-size:1.4rem; text-decoration:none; letter-spacing:-.02em; }
+  h1 { margin:10px 0 4px; font-size:1.9rem; line-height:1.2; }
+  header p { margin:0; color:var(--gris); }
+  main { padding:24px 20px 60px; }
+  h2 { font-size:1.2rem; margin:32px 0 8px; padding-top:8px; border-top:1px solid #e4e4e4; }
+  ol, ul { padding-left:22px; } li { margin:6px 0; }
+  .caja { background:#f3fdf7; border:1px solid var(--menta); border-radius:12px; padding:14px 16px; }
+  .boton { display:inline-block; margin:14px 0; padding:14px 22px; border-radius:14px; background:var(--negro); color:#fff; font-weight:800; font-size:1.1rem; text-decoration:none; cursor:grab; box-shadow:0 6px 0 #12b76a; }
+  .boton b { background:var(--menta); color:var(--negro); border-radius:8px; padding:0 6px; margin-left:2px; }
+  kbd { background:#f1f1f1; border:1px solid #ccc; border-bottom-width:2px; border-radius:6px; padding:0 6px; font-size:.9em; }
+  textarea { width:100%; height:90px; font:12px monospace; border:1px solid #ccc; border-radius:10px; padding:8px; }
+  button { font:600 15px system-ui; border-radius:10px; padding:9px 14px; border:1px solid var(--negro); background:#fff; cursor:pointer; }
+  .aviso { color:#8a4b00; }
+  a { color:#0a7a3e; }
+  footer { max-width:780px; margin:0 auto; padding:0 20px 40px; color:var(--gris); font-size:.9rem; }
+</style>
+</head>
+<body>
+<header><div class="in">
+  <a href="/">ZauLink</a>
+  <h1>Botón «ZauLink SIEE»</h1>
+  <p>Sube las notas trimestrales al SIEE del Ministerio sin digitarlas una por una.</p>
+</div></header>
+<main>
+  <div class="caja">
+    Tú entras al SIEE con tu propia cuenta, como siempre. El botón escribe cada nota, pulsa <b>Guardar</b> y <b>Aceptar</b>
+    y pasa a la página siguiente por ti. <b>ZauLink nunca ve tu contraseña del SIEE</b> y las notas no salen de tu computadora.
+  </div>
+
+  <h2>1. Instálalo (una sola vez)</h2>
+  <ol>
+    <li>Usa una <b>computadora</b> con Google Chrome o Microsoft Edge.</li>
+    <li>Muestra la barra de favoritos con <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd>.</li>
+    <li><b>Arrastra</b> este botón hasta la barra de favoritos y suéltalo ahí:</li>
+  </ol>
+  <p style="text-align:center"><a class="boton" id="marcador" href="__BOOKMARKLET__" onclick="alert('No lo abras aquí: arrástralo a la barra de favoritos. Luego tócalo dentro del SIEE.');return false;">ZauLink <b>SIEE</b></a></p>
+  <details>
+    <summary>¿No puedes arrastrarlo? Créalo a mano</summary>
+    <ol>
+      <li>Toca <b>Copiar código del botón</b>.</li>
+      <li>Haz clic derecho en la barra de favoritos → <b>Agregar página</b> (Chrome) o <b>Agregar favorito</b> (Edge).</li>
+      <li>En <b>Nombre</b> escribe <i>ZauLink SIEE</i>; en <b>URL</b> pega el código (<kbd>Ctrl</kbd> + <kbd>V</kbd>) y guarda.</li>
+    </ol>
+    <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('marcador').getAttribute('href')).then(()=>this.textContent='✓ Copiado')">Copiar código del botón</button>
+  </details>
+
+  <h2>2. Úsalo cada trimestre</h2>
+  <ol>
+    <li>En ZauLink, entra a <b>Calificaciones</b>, elige el curso, la asignatura y el trimestre, y toca <b>Copiar notas para el SIEE</b>.</li>
+    <li>Entra al SIEE con tu cuenta y abre la pantalla de calificaciones de ese curso y asignatura, en la pestaña del <b>mismo trimestre</b>.</li>
+    <li>Toca <b>ZauLink SIEE</b> en tu barra de favoritos. Aparece un panel verde a la derecha.</li>
+    <li>Pega el código (<kbd>Ctrl</kbd> + <kbd>V</kbd>) y toca <b>Revisar</b>. El botón recorre las páginas y te dice cuántos estudiantes encontró, sin guardar nada todavía.</li>
+    <li>Toca <b>Llenar y guardar</b>. No uses la página mientras trabaja; puedes detenerlo cuando quieras.</li>
+    <li>Al final verás cuántas notas se guardaron y, si algún estudiante no se encontró (por ejemplo, por un nombre escrito distinto), cuál debes llenar a mano.</li>
+  </ol>
+  <p>Para el <b>supletorio</b>, en ZauLink abre <b>Año y supletorio</b>, toca <b>Copiar supletorios para el SIEE</b> y en el SIEE abre la pestaña <b>SUPLETORIO</b>.</p>
+
+  <h2>3. Bueno saber</h2>
+  <ul>
+    <li>Los estudiantes se emparejan por <b>apellidos y nombres</b>. Escríbelos en ZauLink igual que en el SIEE (o sube la nómina del SIEE) para que coincidan todos.</li>
+    <li>Por seguridad, las casillas que ya tienen otra nota en el SIEE <b>no se cambian</b>, salvo que marques «Reemplazar».</li>
+    <li>Si el Ministerio cambia el diseño del SIEE y el botón deja de funcionar, avísanos a <a href="mailto:soporte@zaulink.com">soporte@zaulink.com</a>.</li>
+    <li class="aviso">Revisa las notas en el SIEE antes de cerrar el trimestre: el responsable de lo registrado es el docente.</li>
+  </ul>
+</main>
+<footer>ZauLink · Hecho por un docente, para docentes · <a href="/privacidad">Privacidad</a></footer>
+</body>
+</html>
