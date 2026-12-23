@@ -112,6 +112,9 @@ const limiteCorreos = () => gmailActivo() ? (LIMITES?.gmail || 150) : esPro() ? 
 const correosHoy = () => { const h = iso(new Date()); return D.coms.filter(c => c.canal === 'correo' && iso(new Date(c.creado)) === h).length; };
 const CANDADO = '<svg class="candado-ico" viewBox="0 0 24 24" aria-label="bloqueado"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 0 1 6 0v3z"/></svg>';
 const esAdmin = () => D.perfil?.rol === 'admin';
+// Plantillas propias por plan (las del sistema no cuentan): Básico 5, Pro 50, administrador sin límite
+const limiteTipos = () => esAdmin() ? Infinity : esPro() ? 50 : 5;
+const tiposPropios = () => D.tipos.filter(t => !t.clave).length;
 
 function telefono(raw) {
   if (!raw) return '';
@@ -161,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 59;
+const VERSION = 60;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -621,7 +624,7 @@ function vPlantillas() {
   app.innerHTML = avisoLicencia() + plSelector() + `<div class="two">
   <div class="panel side"><h2>Tipos de comunicado</h2>
    ${D.tipos.filter(x => x.clave !== 'alerta_notas' || modulo('calificaciones')).map(x => `<button class="item" data-ted="${x.id}" aria-pressed="${x.id === U.tipoEd}">${esc(x.nombre)}</button>`).join('')}
-   <button class="pri" id="t-nuevo">Nuevo tipo${modulo('tipos') ? '' : ' ' + CANDADO}</button>
+   <button class="pri" id="t-nuevo">Nuevo tipo${isFinite(limiteTipos()) && !esPro() ? ` (${tiposPropios()} de ${limiteTipos()})` : ''}${tiposPropios() >= limiteTipos() ? ' ' + CANDADO : ''}</button>
    <button id="t-reset">${U.armado === 'reset' ? '¿Seguro? Se reemplazan todas' : 'Restaurar plantillas originales'}</button>
   </div>
   <div class="panel">${t ? `
@@ -1042,10 +1045,10 @@ function programarAlerta(estId, a, t) {
   }, 2500);
 }
 
-const PRO_ITEMS = ['Calificaciones según el instructivo 2026: parciales, sumativas del período, mejoras y supletorio', 'Plantilla de notas en Excel para descargar y subir', 'Estudiantes en riesgo y aviso de bajo rendimiento al representante (correo y WhatsApp)', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas', 'Crear tus propios tipos de comunicado', 'PDF de novedades de todos los estudiantes de una vez, uno por página', 'Más correos por día'];
+const PRO_ITEMS = ['Calificaciones según el instructivo 2026: parciales, sumativas del período, mejoras y supletorio', 'Notas desde Excel: plantilla y pegar notas trimestrales', 'Estudiantes en riesgo y aviso de bajo rendimiento al representante (correo y WhatsApp)', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas', 'Plantillas propias sin límite (el Básico incluye 5)', 'PDF de novedades de todos los estudiantes de una vez, uno por página', 'Subir notas al SIEE con el botón de autollenado', 'Más correos por día'];
 const MOD_INFO = {
   calificaciones: { titulo: 'Calificaciones es parte del Plan Pro' },
-  tipos: { titulo: 'Crear nuevos tipos de comunicado es parte del Plan Pro' },
+  tipos: { titulo: 'Más de 5 plantillas propias es parte del Plan Pro' },
   reportes: { titulo: 'El PDF de todos los estudiantes es parte del Plan Pro' },
 };
 function vBloqueado(m) {
@@ -2478,7 +2481,10 @@ document.addEventListener('click', async ev => {
 
   // Plantillas
   if (d.ted) { U.tipoEd = d.ted; vPlantillas(); return; }
-  if (b.id === 't-nuevo' && !modulo('tipos')) { U.volverPl = true; vBloqueado('tipos'); scrollTo(0, 0); return; }
+  if (b.id === 't-nuevo' && tiposPropios() >= limiteTipos()) {
+    if (esPro()) { toast(`Llegaste al máximo de ${limiteTipos()} plantillas propias. Edita o elimina alguna para crear otra.`); return; }
+    toast(`Llegaste a tus ${limiteTipos()} plantillas propias del plan Básico. Con el plan Pro creas las que necesites.`); U.volverPl = true; vBloqueado('tipos'); scrollTo(0, 0); return;
+  }
   if (d.verpro) { U.volverPl = false; vBloqueado('calificaciones'); $('app').querySelector('h2').textContent = 'Plan Pro'; scrollTo(0, 0); return; }
   if (d.volverpl) { const a = U.volverPl; U.volverPl = false; if (a === 'resumen') vResumen(); else vPlantillas(); return; }
   if (b.id === 't-nuevo') {
