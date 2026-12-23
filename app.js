@@ -95,7 +95,7 @@ function leerNomina(filas) {
 // ---------- estado ----------
 let CONTACTO = null, LIMITES = null, GMAIL_CONFIG = false, BETA = false;
 let sb = null, sesion = null;
-const D = { word: null, perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [], actividades: [], alertas: [], notas: {}, mej: {}, sup: {}, ntri: {} };
+const D = { word: null, perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [], actividades: [], alertas: [], notas: {}, mej: {}, sup: {}, ntri: {}, citas: [] };
 const U = { plTab: 'comunicados', fmt: null, fmtCambios: false, fmtFoco: 'intro', nCurso: null, nAsig: null, nTri: 1, infEst: null, infVolver: null, infObs: {}, tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
 
 const curso = id => D.cursos.find(c => c.id === id);
@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 60;
+const VERSION = 61;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -222,7 +222,7 @@ async function cargarTodo(silencioso) {
   if (!silencioso) { app.classList.remove('full'); app.innerHTML = '<div class="cargando">Cargando tus datos…</div>'; }
   try {
     const uid = sesion.user.id;
-    const [perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word] = await Promise.all([
+    const [perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word, citas] = await Promise.all([
       q(sb.from('perfiles').select('*').eq('id', uid).single()),
       q(sb.from('cursos').select('*').order('orden').order('nombre')),
       q(sb.from('asignaturas').select('*').order('orden').order('nombre')),
@@ -232,15 +232,17 @@ async function cargarTodo(silencioso) {
       todo(() => sb.from('actividades').select('*').order('creado')).catch(() => []),
       todo(() => sb.from('alertas').select('*').order('creado', { ascending: false })).catch(() => []),
       Promise.resolve(null),   // (el Word institucional general se retiró; ahora hay formatos personalizados por institución)
+      todo(() => sb.from('citas').select('*').order('fecha', { ascending: false })).catch(() => null),
     ]);
-    Object.assign(D, { perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word, notas: {}, mej: {}, sup: {}, ntri: {} });
+    Object.assign(D, { perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word, notas: {}, mej: {}, sup: {}, ntri: {}, citas: citas || [] });
+    D.citasOk = !!citas;
     await cargarConvs();
     if (silencioso) {
       U.cursoId = curso(U.cursoId) ? U.cursoId : cursos[0]?.id || null;
       U.curEd = curso(U.curEd) ? U.curEd : cursos[0]?.id || null;
       U.resCurso = curso(U.resCurso) ? U.resCurso : cursos[0]?.id || null;
       if (U.estId && !estudiante(U.estId)) U.estId = null;
-      const seguro = ['panel', 'cursos', 'resumen', 'notas'].includes(U.tab) || (U.tab === 'plantillas' && U.plTab === 'cpp' && U.cppSub === 'conv');
+      const seguro = ['panel', 'cursos', 'resumen', 'notas', 'atencion'].includes(U.tab) || (U.tab === 'plantillas' && U.plTab === 'cpp' && U.cppSub === 'conv');
       if (seguro && !document.querySelector('input:focus,textarea:focus,select:focus') && !U.enviando) render();
       return;
     }
@@ -290,16 +292,146 @@ function vLogin() {
 }
 
 // ---------- navegación ----------
-const TABS = [['perfil', 'Mi perfil'], ['cursos', 'Cursos y estudiantes'], ['plantillas', 'Plantillas'], ['panel', 'Comunicados'], ['notas', 'Calificaciones'], ['resumen', 'Resumen']];
+const TABS = [['perfil', 'Mi perfil'], ['cursos', 'Cursos y estudiantes'], ['plantillas', 'Plantillas'], ['panel', 'Comunicados'], ['atencion', 'Atención a padres'], ['notas', 'Calificaciones'], ['resumen', 'Resumen']];
 function render() {
   $('cab').hidden = false;
   app.classList.remove('full');
   $('quien').textContent = (D.perfil.nombre || D.perfil.email || '') + (esAdmin() ? ' · administrador' : '');
   const tabs = esAdmin() ? [...TABS, ['admin', 'Docentes']] : TABS;
-  $('nav').innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}" aria-current="${U.tab === k}">${l}${k === 'notas' && !modulo('calificaciones') ? ' ' + CANDADO : ''}</button>`).join('') + '<button id="salir">Salir</button>';
-  ({ panel: vPanel, notas: vNotas, informe: vInforme, reporte: vReporte, resumen: vResumen, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin }[U.tab] || vPanel)();
+  $('nav').innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}" aria-current="${U.tab === k}">${l}${k === 'notas' && !modulo('calificaciones') ? ' ' + CANDADO : ''}${k === 'atencion' && citasPorMarcar().length ? ` <span class="badge">${citasPorMarcar().length}</span>` : ''}</button>`).join('') + '<button id="salir">Salir</button>';
+  ({ panel: vPanel, notas: vNotas, informe: vInforme, reporte: vReporte, resumen: vResumen, atencion: vAtencion, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin }[U.tab] || vPanel)();
 }
 const avisoLicencia = () => licenciaOk() ? '' : `<div class="aviso mal"><span><b>Tu licencia no está activa${D.perfil.licencia_hasta ? ' (venció el ' + esc(fechaCorta(D.perfil.licencia_hasta)) + ')' : ''}.</b> Puedes ver tus datos, pero no enviar ni modificar. Comunícate con tu proveedor de ZauLink para renovarla.</span></div>`;
+
+// ---------- ATENCIÓN A PADRES (citas con representantes) ----------
+const ESTADO_CITA = { pendiente: 'Pendiente', asistio: 'Asistió', no_asistio: 'No asistió', reprogramada: 'Reprogramada' };
+const hoyISO = () => iso(new Date());
+const citasPorMarcar = () => (D.citas || []).filter(c => c.estado === 'pendiente' && c.fecha <= hoyISO() && estudiante(c.estudiante_id));
+const ordenCita = (a, b) => (a.fecha + (a.hora || '')).localeCompare(b.fecha + (b.hora || ''));
+// Inasistencias SEGUIDAS al final del historial del estudiante: si el representante asiste, el conteo vuelve a cero
+function faltasSeguidas(estId) {
+  const run = [];
+  for (const c of D.citas.filter(c => c.estudiante_id === estId).sort(ordenCita)) {
+    if (c.estado === 'asistio') run.length = 0; else if (c.estado === 'no_asistio') run.push(c);
+  }
+  return run;
+}
+const fechaCita = c => `${diaReunion(c.fecha)}${c.hora ? ', ' + c.hora : ''}`;
+async function agregarCita(t, e) {
+  if (!D.citasOk || !esConvocatoria(t)) return;
+  const x = exDe(t.id); if (!x.fecha_reunion || !x.hora_reunion) return;
+  if (D.citas.some(c => c.estudiante_id === e.id && c.fecha === x.fecha_reunion && c.hora === x.hora_reunion && c.estado !== 'reprogramada')) return;
+  try {
+    const fila = await q(sb.from('citas').insert({ estudiante_id: e.id, motivo: t.nombre, asignatura: U.asig || '', fecha: x.fecha_reunion, hora: x.hora_reunion, estado: 'pendiente', origen: 'convocatoria' }).select().single());
+    D.citas.unshift(fila);
+    if (U.reprog && U.reprog.est === e.id) {
+      await q(sb.from('citas').update({ estado: 'reprogramada' }).eq('id', U.reprog.id));
+      const v = D.citas.find(c => c.id === U.reprog.id); if (v) v.estado = 'reprogramada';
+      U.reprog = null;
+    }
+  } catch {}
+}
+async function marcarCita(id, estado, acuerdos) {
+  const c = D.citas.find(x => x.id === id); if (!c) return;
+  const cambios = { estado }; if (acuerdos != null) cambios.acuerdos = acuerdos;
+  try { await q(sb.from('citas').update(cambios).eq('id', id)); Object.assign(c, cambios); }
+  catch (err) { toast(errorTxt(err)); return; }
+  const e = estudiante(c.estudiante_id);
+  if (estado === 'no_asistio' && faltasSeguidas(c.estudiante_id).length >= 2) toast(`⚠ ${e?.nombre || 'El representante'}: 2 inasistencias seguidas. Corresponde el informe individualizado.`);
+  else toast(estado === 'asistio' ? '✓ Atención registrada' : estado === 'no_asistio' ? 'Marcado: no asistió' : 'Cita actualizada');
+}
+function filaCita(c, conAcciones = true) {
+  const e = estudiante(c.estudiante_id); if (!e) return '';
+  const rojo = faltasSeguidas(e.id).length >= 2;
+  return `<div class="cita ${c.estado}${rojo ? ' roja' : ''}">
+   <div class="cita-q"><b>${esc(c.hora || '—')}</b><span>${esc(fechaCorta(c.fecha))}</span></div>
+   <div class="cita-d"><b>${esc(e.nombre)}</b> · ${esc(curso(e.curso_id)?.nombre || '')}<br><small>Representante: ${esc(e.representante || 'sin registrar')} · ${esc(c.motivo || 'Atención')}${c.asignatura ? ' · ' + esc(c.asignatura) : ''}</small>
+    ${c.acuerdos ? `<br><small><b>Acuerdos:</b> ${esc(c.acuerdos)}</small>` : ''}
+    ${U.citaAc === c.id ? `<div class="grid1" style="margin-top:8px"><label>Acuerdos u observaciones (opcional)<textarea id="cita-acuerdos" rows="3" placeholder="Ej.: Se comprometió a revisar las tareas cada día.">${esc(c.acuerdos || '')}</textarea></label><div class="row"><button class="pri sm" data-citaok="${c.id}">Guardar: asistió</button><button class="sm" data-citacancel="1">Cancelar</button></div></div>` : ''}</div>
+   <div class="acciones">${c.estado === 'pendiente' && conAcciones && U.citaAc !== c.id ? `<button class="sm pri" data-cita="${c.id}|asistio">✓ Asistió</button><button class="sm" data-cita="${c.id}|no_asistio">✗ No asistió</button>${c.origen === 'convocatoria' ? `<button class="sm" data-reprog="${c.id}">Reprogramar</button>` : ''}`
+     : c.estado !== 'pendiente' ? `<span class="estado ${c.estado === 'asistio' ? 'si' : c.estado === 'no_asistio' ? 'no' : ''}">${ESTADO_CITA[c.estado]}</span>` : ''}</div>
+  </div>`;
+}
+// Aviso en Comunicados: quién viene hoy y qué citas pasadas faltan por marcar
+function bannerCitas() {
+  if (!D.citasOk) return '';
+  const hoy = D.citas.filter(c => c.fecha === hoyISO() && estudiante(c.estudiante_id)).sort(ordenCita);
+  const atras = citasPorMarcar().filter(c => c.fecha < hoyISO()).sort(ordenCita);
+  if (!hoy.length && !atras.length) return '';
+  return `<div class="panel citas-hoy">
+   ${hoy.length ? `<h2>Hoy te visitan ${hoy.length} representante${hoy.length > 1 ? 's' : ''}</h2>${hoy.map(c => filaCita(c)).join('')}` : ''}
+   ${atras.length ? `<h3 style="margin:6px 0 0">Pendientes de marcar (${atras.length})</h3><p class="sample" style="margin:0">Citas de días anteriores: marca si el representante asistió.</p>${atras.slice(0, 4).map(c => filaCita(c)).join('')}${atras.length > 4 ? `<button class="sm" data-tab="atencion">Ver las ${atras.length} en Atención a padres</button>` : ''}` : ''}
+  </div>`;
+}
+function vAtencion() {
+  if (U.atDoc) return vAtencionDoc();
+  if (!D.citasOk) { app.innerHTML = avisoLicencia() + `<div class="panel"><h2>Atención a padres</h2><p>Para usar esta sección, ejecuta <b>supabase/15_atencion_padres.sql</b> en Supabase (una sola vez) y vuelve a entrar.</p></div>`; return; }
+  const f = U.atF || (U.atF = { curso: '', est: '', estado: '' });
+  const ests = D.estudiantes.filter(e => !f.curso || e.curso_id === f.curso);
+  const lista = D.citas.filter(c => estudiante(c.estudiante_id) && (!f.curso || estudiante(c.estudiante_id).curso_id === f.curso) && (!f.est || c.estudiante_id === f.est) && (!f.estado || c.estado === f.estado))
+    .sort((a, b) => ordenCita(b, a));
+  const rojos = [...new Set(D.citas.map(c => c.estudiante_id))].map(id => ({ e: estudiante(id), run: faltasSeguidas(id) })).filter(x => x.e && x.run.length >= 2 && (!f.curso || x.e.curso_id === f.curso));
+  const porMarcar = citasPorMarcar().length;
+  const nuevo = U.atNuevo ? `<form id="f-atencion" class="panel grid1">
+    <h3 style="margin:0">Registrar atención sin convocatoria</h3>
+    <div class="campos4"><label>Curso<select id="at-curso">${D.cursos.map(c => `<option value="${c.id}" ${c.id === (U.atCur || D.cursos[0]?.id) ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></label>
+     <label>Estudiante<select id="at-est" required><option value="">Elige</option>${estDe(U.atCur || D.cursos[0]?.id).map(e => `<option value="${e.id}">${esc(e.nombre)}</option>`).join('')}</select></label>
+     <label>Fecha<input type="date" id="at-fecha" value="${hoyISO()}" required></label><label>Hora<input type="time" id="at-hora"></label></div>
+    <label>Motivo<input id="at-motivo" placeholder="Ej.: El representante se acercó a consultar las notas" required></label>
+    <label>Acuerdos u observaciones<textarea id="at-acuerdos" rows="3"></textarea></label>
+    <div class="row"><button class="pri">Guardar atención</button><button type="button" data-atnuevo="0">Cancelar</button></div>
+   </form>` : '';
+  app.innerHTML = avisoLicencia() + `<div class="panel">
+   <h2>Atención a padres</h2>
+   <p class="sample" style="margin:0">Cada convocatoria con fecha y hora que envías se registra aquí. Marca si el representante asistió y anota los acuerdos. Con <b>2 inasistencias seguidas</b> el estudiante se marca en rojo y corresponde el informe individualizado; si el representante asiste, el conteo vuelve a cero.</p>
+   <div class="row">
+    <button class="pri" data-atnuevo="1">Registrar atención sin convocatoria</button>
+    <button data-atdoc="registro">Descargar registro (PDF)${esPro() ? '' : ' ' + CANDADO}</button>
+   </div>
+   <div class="campos4">
+    <label>Curso<select id="atf-curso"><option value="">Todos</option>${D.cursos.map(c => `<option value="${c.id}" ${c.id === f.curso ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></label>
+    <label>Estudiante<select id="atf-est"><option value="">Todos</option>${ests.map(e => `<option value="${e.id}" ${e.id === f.est ? 'selected' : ''}>${esc(e.nombre)}</option>`).join('')}</select></label>
+    <label>Estado<select id="atf-estado"><option value="">Todos</option>${Object.entries(ESTADO_CITA).map(([k, l]) => `<option value="${k}" ${k === f.estado ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+   </div>
+   ${porMarcar ? `<p style="margin:0"><b>${porMarcar}</b> cita${porMarcar > 1 ? 's' : ''} de hoy o días anteriores por marcar.</p>` : ''}
+  </div>
+  ${nuevo}
+  ${rojos.length ? `<div class="panel alerta-roja"><h2>Corresponde informe individualizado</h2>${rojos.map(({ e, run }) => `<div class="rfila"><div><b>${esc(e.nombre)}</b> · ${esc(curso(e.curso_id)?.nombre || '')}<br><small>${run.length} inasistencias seguidas del representante: ${run.map(fechaCita).map(esc).join(' · ')}</small></div>
+    <div class="acciones"><button class="sm pri" data-atdoc="informe|${e.id}">Hacer informe individualizado${esPro() ? '' : ' ' + CANDADO}</button>${verCPP() ? `<button class="sm" data-atinst="${e.id}">Con el formato de mi institución</button>` : ''}</div></div>`).join('')}</div>` : ''}
+  <div class="panel">
+   <h2>Citas (${lista.length})</h2>
+   ${lista.length ? lista.map(c => filaCita(c)).join('') : '<p class="vacio">Aún no hay citas. Se crean solas cuando envías una convocatoria con fecha y hora desde «Comunicados», o puedes registrar una atención aquí.</p>'}
+  </div>`;
+}
+// Documentos para imprimir o guardar en PDF: registro de atención e informe por inasistencias
+function vAtencionDoc() {
+  const p = D.perfil, F = formato(), [tipoDoc, estId] = U.atDoc.split('|');
+  const cab = `<header class="inf-cab">${F.logo ? `<img class="inf-logo" src="${esc(F.logo)}" alt="">` : ''}<div><b>${esc(p.institucion || '')}</b><br><small>${esc(p.lugar || '')}</small></div></header>`;
+  let cuerpo = '';
+  if (tipoDoc === 'registro') {
+    const f = U.atF || {};
+    const lista = D.citas.filter(c => estudiante(c.estudiante_id) && (!f.curso || estudiante(c.estudiante_id).curso_id === f.curso) && (!f.est || c.estudiante_id === f.est) && (!f.estado || c.estado === f.estado)).sort(ordenCita);
+    cuerpo = `<h1>Registro de atención a representantes</h1>
+     <p>Docente: <b>${esc(p.nombre || '')}</b>${f.curso ? ` · Curso: <b>${esc(curso(f.curso)?.nombre || '')}</b>` : ''} · Emitido el ${esc(fechaLarga())}</p>
+     <table class="reg-at"><thead><tr><th>Fecha</th><th>Estudiante</th><th>Representante</th><th>Motivo</th><th>Asistencia</th><th>Acuerdos u observaciones</th></tr></thead><tbody>
+     ${lista.map(c => { const e = estudiante(c.estudiante_id); return `<tr><td>${esc(fechaCorta(c.fecha))}${c.hora ? '<br>' + esc(c.hora) : ''}</td><td>${esc(e.nombre)}<br><small>${esc(curso(e.curso_id)?.nombre || '')}</small></td><td>${esc(e.representante || '')}</td><td>${esc(c.motivo || '')}${c.origen === 'manual' ? '<br><small>(sin convocatoria)</small>' : ''}</td><td>${ESTADO_CITA[c.estado]}</td><td>${esc(c.acuerdos || '')}</td></tr>`; }).join('') || '<tr><td colspan="6">Sin registros.</td></tr>'}
+     </tbody></table>`;
+  } else {
+    const e = estudiante(estId), run = faltasSeguidas(estId), todas = D.citas.filter(c => c.estudiante_id === estId).sort(ordenCita);
+    cuerpo = `<h1>Informe individualizado por inasistencia del representante</h1>
+     <p>Estudiante: <b>${esc(e?.nombre || '')}</b> · Curso: <b>${esc(curso(e?.curso_id)?.nombre || '')}</b><br>Representante: <b>${esc(e?.representante || '')}</b> · Docente: <b>${esc(p.nombre || '')}</b><br>Fecha: ${esc(fechaLarga())}</p>
+     <p>Se informa que el/la representante legal del estudiante no asistió a ${run.length} convocatorias seguidas realizadas por el/la docente, a pesar de haber sido notificado/a por los canales institucionales (correo electrónico o WhatsApp), conforme al Art. 13, lit. c de la LOEI, que establece el deber de los representantes de «atender los llamados y requerimientos de los profesores y autoridades de los planteles».</p>
+     <table class="reg-at"><thead><tr><th>Fecha y hora de la convocatoria</th><th>Motivo</th><th>Asistencia</th></tr></thead><tbody>
+     ${todas.map(c => `<tr><td>${esc(fechaCita(c))}</td><td>${esc(c.motivo || '')}${c.asignatura ? ' · ' + esc(c.asignatura) : ''}</td><td>${ESTADO_CITA[c.estado]}</td></tr>`).join('')}
+     </tbody></table>
+     <p><b>Acciones sugeridas:</b> comunicar el caso al docente tutor y al Departamento de Consejería Estudiantil (DECE) para el seguimiento correspondiente, y registrar una nueva convocatoria con la intervención de la autoridad institucional.</p>
+     <textarea id="at-obs" rows="4" placeholder="Observaciones adicionales (se imprimen si las escribes)"></textarea>`;
+  }
+  app.innerHTML = `<div class="row noprint" style="margin-bottom:12px"><button data-atvolver="1">← Volver</button><button class="pri" data-atimprimir="1">Imprimir o guardar en PDF</button></div>
+   <article class="informe">${cab}${cuerpo}
+    <div class="inf-firmas" style="margin-top:56px"><div><div style="border-top:1px solid #000;width:240px;margin-top:40px"></div><b>${esc(p.nombre || '')}</b><br><small>Docente</small></div></div>
+   </article>`;
+}
 
 // ---------- PANEL ----------
 const exDe = id => U.ex[id] || (U.ex[id] = { fecha_reunion: '', hora_reunion: '', horas: [] });
@@ -390,7 +522,7 @@ function vPanel() {
   const c = curso(U.cursoId), e = alumno();
   const correo = correoOk(e?.correo) ? e.correo.trim() : '', tel = telefono(e?.telefono);
   if (!D.cursos.length) { app.innerHTML = avisoLicencia() + `<div class="panel"><h2>Bienvenido a ZauLink</h2><p>Empieza creando tus cursos y cargando tu nómina en <b>Cursos y estudiantes</b>, y completa tus datos en <b>Mi perfil</b>.</p><button class="pri" data-tab="cursos" style="justify-self:start">Crear mis cursos</button></div>`; return; }
-  app.innerHTML = avisoLicencia() + `<section class="reg">
+  app.innerHTML = avisoLicencia() + bannerCitas() + `<section class="reg">
   <div class="pick">
    <h2>Comunicados</h2>
    <div><b class="lbl">Curso / paralelo</b><div class="cursos">${D.cursos.map(x => `<button data-cursel="${x.id}" aria-pressed="${x.id === U.cursoId}">${esc(x.nombre)}</button>`).join('')}</div></div>
@@ -413,7 +545,7 @@ async function enviarCorreo(t) {
     const r = await api('/api/enviar', { estudiante_id: e.id, tipo_id: t.id, asunto: M.asunto, cuerpo: M.cuerpo });
     U.enviados[M.h] = 1;
     if (!r.repetido) D.coms.unshift({ id: r.id || 'tmp' + Date.now(), estudiante_id: e.id, curso_id: e.curso_id, tipo_id: t.id, tipo_nombre: t.nombre, canal: 'correo', destino: r.destino, creado: new Date().toISOString() });
-    if (!r.repetido) await agregarConv(t, e, true);
+    if (!r.repetido) { await agregarConv(t, e, true); await agregarCita(t, e); }
     U.ultimo = t.id; U.ultimoTxt = r.repetido ? 'Ya se había enviado hace poco; no se repitió.' : `Correo enviado a ${r.destino}${r.via === 'gmail' ? ' desde tu Gmail' : ''}.` + (M.tel ? ' Toca WhatsApp para enviarlo también por ahí.' : '');
     if (r.aviso) { toast(r.aviso); cargarCorreo(); }
     toast(r.repetido ? 'Ya estaba enviado' : `Enviado · ${t.nombre}: ${conteo(e.id, t.id)} en total`);
@@ -433,7 +565,7 @@ async function registrarWa(t) {
     const fila = await q(sb.from('comunicados').insert({ estudiante_id: e.id, curso_id: e.curso_id, tipo_id: t.id, tipo_nombre: t.nombre, asunto: M.asunto, cuerpo: M.cuerpo, canal: 'whatsapp', destino: '+' + M.tel }).select('id,estudiante_id,curso_id,tipo_id,tipo_nombre,canal,destino,creado').single());
     D.coms.unshift(fila);
     toast(`Registrado · ${t.nombre}: ${conteo(e.id, t.id)} en total`);
-    await agregarConv(t, e, true);
+    await agregarConv(t, e, true); await agregarCita(t, e);
   } catch { delete U.enviados[M.h]; }
   setTimeout(vPanel, 0);
 }
@@ -753,6 +885,7 @@ function vPerfil() {
    <label>Peso de la evaluación formativa (%)<input id="pf-peso_formativa" type="number" min="0" max="100" step="1" value="${esc(fiscal() ? 70 : p.peso_formativa ?? 70)}" ${fiscal() ? 'disabled' : ''}></label></div>
    ${'fiscal' in p ? `<label class="check"><input type="checkbox" id="pf-fiscal" ${fiscal() ? 'checked' : ''}> Institución fiscal: 70 % formativa y 30 % sumativa obligatorio (instructivo 2026). Desmárcalo si trabajas en una particular, municipal o fiscomisional para ajustar el peso.</label>
    ${'refuerzo_modo' in p ? `<label>Refuerzo pedagógico de las formativas<select id="pf-refuerzo_modo"><option value="parcial" ${refModo() === 'parcial' ? 'selected' : ''}>Por parcial: una nota de refuerzo que se promedia con todos los aportes (Anexo 13)</option><option value="insumo" ${refModo() === 'insumo' ? 'selected' : ''}>Por insumo: cada lección, tarea o taller tiene su refuerzo (según el MIEE)</option></select></label>` : ''}` : '<p class="sample">Para activar las mejoras y el supletorio del instructivo 2026, ejecuta supabase/12_instructivo_2026.sql en Supabase.</p>'}
+   ${'resumen_citas' in p ? `<label class="check"><input type="checkbox" id="pf-resumen_citas" ${p.resumen_citas ? 'checked' : ''} ${esPro() ? '' : 'disabled'}> Recibir cada mañana un correo con los representantes que me visitan hoy${esPro() ? '' : ' (Plan Pro)'}</label>` : ''}
    <label class="check"><input type="checkbox" id="pf-alerta_auto" ${p.alerta_auto !== false ? 'checked' : ''}> Aviso automático de bajo rendimiento: el correo sale solo y el WhatsApp queda listo para enviar con un toque</label>
    <label>Notas mínimas registradas en el trimestre antes del aviso automático<input id="pf-alerta_min_notas" type="number" min="1" max="20" step="1" value="${esc(p.alerta_min_notas ?? 2)}"></label>
    <p class="sample">La sumativa vale el resto (${esc(100 - Number(p.peso_formativa ?? 70))} %). El aviso automático se envía una sola vez por asignatura y trimestre; luego puedes reenviarlo desde Calificaciones.</p>` : ''}
@@ -1045,11 +1178,12 @@ function programarAlerta(estId, a, t) {
   }, 2500);
 }
 
-const PRO_ITEMS = ['Calificaciones según el instructivo 2026: parciales, sumativas del período, mejoras y supletorio', 'Notas desde Excel: plantilla y pegar notas trimestrales', 'Estudiantes en riesgo y aviso de bajo rendimiento al representante (correo y WhatsApp)', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas', 'Plantillas propias sin límite (el Básico incluye 5)', 'PDF de novedades de todos los estudiantes de una vez, uno por página', 'Subir notas al SIEE con el botón de autollenado', 'Más correos por día'];
+const PRO_ITEMS = ['Calificaciones según el instructivo 2026: parciales, sumativas del período, mejoras y supletorio', 'Notas desde Excel: plantilla y pegar notas trimestrales', 'Estudiantes en riesgo y aviso de bajo rendimiento al representante (correo y WhatsApp)', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas', 'Plantillas propias sin límite (el Básico incluye 5)', 'PDF de novedades de todos los estudiantes de una vez, uno por página', 'Subir notas al SIEE con el botón de autollenado', 'Atención a padres: registro en PDF, informe por 2 inasistencias y correo diario de citas', 'Más correos por día'];
 const MOD_INFO = {
   calificaciones: { titulo: 'Calificaciones es parte del Plan Pro' },
   tipos: { titulo: 'Más de 5 plantillas propias es parte del Plan Pro' },
   reportes: { titulo: 'El PDF de todos los estudiantes es parte del Plan Pro' },
+  atencion: { titulo: 'El registro en PDF y el informe por inasistencias son parte del Plan Pro' },
 };
 function vBloqueado(m) {
   const info = MOD_INFO[m], p = D.perfil, c = CONTACTO;
@@ -2306,6 +2440,20 @@ document.addEventListener('click', async ev => {
     D.actividades.push(x); vNotas(); return;
   }
   if (d.siee) { await copiarSIEE(d.siee); return; }
+  if (d.cita) { const [id, est] = d.cita.split('|'); if (est === 'asistio') { U.citaAc = id; render(); setTimeout(() => $('cita-acuerdos')?.focus(), 30); return; } b.disabled = true; await marcarCita(id, est); render(); return; }
+  if (d.citaok) { b.disabled = true; await marcarCita(d.citaok, 'asistio', $('cita-acuerdos')?.value.trim() || ''); U.citaAc = null; render(); return; }
+  if (d.citacancel) { U.citaAc = null; render(); return; }
+  if (d.reprog) {
+    const c = D.citas.find(x => x.id === d.reprog), e = c && estudiante(c.estudiante_id); if (!e) return;
+    U.reprog = { id: c.id, est: e.id }; U.tab = 'panel'; U.cursoId = e.curso_id; U.estId = e.id; if (c.asignatura) U.asig = c.asignatura;
+    render(); const t = D.tipos.find(x => x.nombre === c.motivo); setTimeout(() => document.querySelector(`[data-send="${t?.id}"]`)?.scrollIntoView({ block: 'center' }), 50);
+    toast('Elige la nueva fecha y hora y envía la convocatoria: la cita anterior quedará como reprogramada.'); return;
+  }
+  if (d.atnuevo) { U.atNuevo = d.atnuevo === '1'; render(); return; }
+  if (d.atdoc) { if (!esPro()) { vBloqueado('atencion'); scrollTo(0, 0); return; } U.atDoc = d.atdoc; render(); scrollTo(0, 0); return; }
+  if (d.atvolver) { U.atDoc = null; render(); return; }
+  if (d.atimprimir) { setTimeout(() => { if (window.ZauLinkApp?.imprimir) window.ZauLinkApp.imprimir(); else window.print(); }, 100); return; }
+  if (d.atinst) { const e = estudiante(d.atinst); if (!e) return; const s0 = cppEstado(); s0.curso = e.curso_id; s0.est = e.id; U.tab = 'plantillas'; U.plTab = 'cpp'; U.cppSub = null; try { await cppAutollenar(); } catch {} render(); scrollTo(0, 0); return; }
   if (d.pegar) { U.pegar = d.pegar === '1' && !U.pegar; U.pegData = null; U.pegTxt = ''; U.mejAbierta = null; vNotas(); return; }
   if (b.id === 'peg-guardar') { b.disabled = true; await guardarPegado(); return; }
   if (d.quitarimp) {
@@ -2559,6 +2707,11 @@ document.addEventListener('submit', async ev => {
       await q(sb.from('perfiles').update({ formato_informe: F }).eq('id', D.perfil.id));
       D.perfil.formato_informe = F; U.fmt = JSON.parse(JSON.stringify(mezclarFormato(F))); U.fmtCambios = false; toast('Formato del informe guardado'); vFormatoInforme(); return;
     }
+    if (f.id === 'f-atencion') {
+      const est = $('at-est').value; if (!est) { toast('Elige el estudiante'); return; }
+      const fila = await q(sb.from('citas').insert({ estudiante_id: est, fecha: $('at-fecha').value || iso(new Date()), hora: $('at-hora').value || '', motivo: $('at-motivo').value.trim(), acuerdos: $('at-acuerdos').value.trim(), estado: 'asistio', origen: 'manual' }).select().single());
+      D.citas.unshift(fila); U.atNuevo = false; toast('✓ Atención registrada'); vAtencion(); return;
+    }
     if (f.id === 'f-act') {
       const nombre = $('na-nombre').value.trim(); if (!nombre) return;
       const sec = U.naSec || 1;
@@ -2575,6 +2728,7 @@ document.addEventListener('submit', async ev => {
       if ($('pf-telefono') && 'telefono' in D.perfil) cambios.telefono = $('pf-telefono').value.trim();
       const num = (k, min, max, def) => { const v = Number(String($('pf-' + k).value).replace(',', '.')); return isFinite(v) && v >= min && v <= max ? v : def; };
       if ($('pf-umbral')) { cambios.umbral = num('umbral', 1, 10, 7); if (!$('pf-peso_formativa').disabled) cambios.peso_formativa = num('peso_formativa', 0, 100, 70); if ($('pf-fiscal')) { cambios.fiscal = $('pf-fiscal').checked; if ($('pf-refuerzo_modo')) cambios.refuerzo_modo = $('pf-refuerzo_modo').value; } cambios.alerta_min_notas = Math.round(num('alerta_min_notas', 1, 20, 2)); cambios.alerta_auto = $('pf-alerta_auto').checked; }
+      if ($('pf-resumen_citas') && !$('pf-resumen_citas').disabled) cambios.resumen_citas = $('pf-resumen_citas').checked;
       await q(sb.from('perfiles').update(cambios).eq('id', D.perfil.id)); Object.assign(D.perfil, cambios); toast('Perfil guardado'); render();
     }
     if (f.id === 'f-clave') {
@@ -2645,6 +2799,10 @@ document.addEventListener('change', async ev => {
   }
   if (el.dataset?.logo && el.files?.[0]) { try { U.fmt[el.dataset.logo] = await leerLogo(el.files[0]); U.fmtCambios = true; vFormatoInforme(); } catch (e) { toast(e.message); } return; }
   if (el.dataset?.sup) { guardarSupletorio(el); return; }
+  if (id === 'atf-curso') { U.atF.curso = el.value; U.atF.est = ''; vAtencion(); return; }
+  if (id === 'atf-est') { U.atF.est = el.value; vAtencion(); return; }
+  if (id === 'atf-estado') { U.atF.estado = el.value; vAtencion(); return; }
+  if (id === 'at-curso') { U.atCur = el.value; vAtencion(); return; }
   if (el.dataset?.imp) { guardarImportada(el); return; }
   if (el.dataset?.pegmapa != null && U.pegData) { U.pegData.mapa[Number(el.dataset.pegmapa)] = Number(el.value); vNotas(); return; }
   if (id === 'peg-archivo' && el.files?.[0]) {
