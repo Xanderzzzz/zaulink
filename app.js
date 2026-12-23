@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 61;
+const VERSION = 62;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -885,7 +885,6 @@ function vPerfil() {
    <label>Peso de la evaluación formativa (%)<input id="pf-peso_formativa" type="number" min="0" max="100" step="1" value="${esc(fiscal() ? 70 : p.peso_formativa ?? 70)}" ${fiscal() ? 'disabled' : ''}></label></div>
    ${'fiscal' in p ? `<label class="check"><input type="checkbox" id="pf-fiscal" ${fiscal() ? 'checked' : ''}> Institución fiscal: 70 % formativa y 30 % sumativa obligatorio (instructivo 2026). Desmárcalo si trabajas en una particular, municipal o fiscomisional para ajustar el peso.</label>
    ${'refuerzo_modo' in p ? `<label>Refuerzo pedagógico de las formativas<select id="pf-refuerzo_modo"><option value="parcial" ${refModo() === 'parcial' ? 'selected' : ''}>Por parcial: una nota de refuerzo que se promedia con todos los aportes (Anexo 13)</option><option value="insumo" ${refModo() === 'insumo' ? 'selected' : ''}>Por insumo: cada lección, tarea o taller tiene su refuerzo (según el MIEE)</option></select></label>` : ''}` : '<p class="sample">Para activar las mejoras y el supletorio del instructivo 2026, ejecuta supabase/12_instructivo_2026.sql en Supabase.</p>'}
-   ${'resumen_citas' in p ? `<label class="check"><input type="checkbox" id="pf-resumen_citas" ${p.resumen_citas ? 'checked' : ''} ${esPro() ? '' : 'disabled'}> Recibir cada mañana un correo con los representantes que me visitan hoy${esPro() ? '' : ' (Plan Pro)'}</label>` : ''}
    <label class="check"><input type="checkbox" id="pf-alerta_auto" ${p.alerta_auto !== false ? 'checked' : ''}> Aviso automático de bajo rendimiento: el correo sale solo y el WhatsApp queda listo para enviar con un toque</label>
    <label>Notas mínimas registradas en el trimestre antes del aviso automático<input id="pf-alerta_min_notas" type="number" min="1" max="20" step="1" value="${esc(p.alerta_min_notas ?? 2)}"></label>
    <p class="sample">La sumativa vale el resto (${esc(100 - Number(p.peso_formativa ?? 70))} %). El aviso automático se envía una sola vez por asignatura y trimestre; luego puedes reenviarlo desde Calificaciones.</p>` : ''}
@@ -1178,7 +1177,7 @@ function programarAlerta(estId, a, t) {
   }, 2500);
 }
 
-const PRO_ITEMS = ['Calificaciones según el instructivo 2026: parciales, sumativas del período, mejoras y supletorio', 'Notas desde Excel: plantilla y pegar notas trimestrales', 'Estudiantes en riesgo y aviso de bajo rendimiento al representante (correo y WhatsApp)', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas', 'Plantillas propias sin límite (el Básico incluye 5)', 'PDF de novedades de todos los estudiantes de una vez, uno por página', 'Subir notas al SIEE con el botón de autollenado', 'Atención a padres: registro en PDF, informe por 2 inasistencias y correo diario de citas', 'Más correos por día'];
+const PRO_ITEMS = ['Calificaciones según el instructivo 2026: parciales, sumativas del período, mejoras y supletorio', 'Notas desde Excel: plantilla y pegar notas trimestrales', 'Estudiantes en riesgo y aviso de bajo rendimiento al representante (correo y WhatsApp)', 'Informe académico por estudiante: PDF, correo y WhatsApp', 'Formato del informe con tus logos, escala cualitativa y firmas', 'Plantillas propias sin límite (el Básico incluye 5)', 'PDF de novedades de todos los estudiantes de una vez, uno por página', 'Subir notas al SIEE con el botón de autollenado', 'Atención a padres: registro en PDF e informe por 2 inasistencias seguidas', 'Más correos por día'];
 const MOD_INFO = {
   calificaciones: { titulo: 'Calificaciones es parte del Plan Pro' },
   tipos: { titulo: 'Más de 5 plantillas propias es parte del Plan Pro' },
@@ -2728,7 +2727,6 @@ document.addEventListener('submit', async ev => {
       if ($('pf-telefono') && 'telefono' in D.perfil) cambios.telefono = $('pf-telefono').value.trim();
       const num = (k, min, max, def) => { const v = Number(String($('pf-' + k).value).replace(',', '.')); return isFinite(v) && v >= min && v <= max ? v : def; };
       if ($('pf-umbral')) { cambios.umbral = num('umbral', 1, 10, 7); if (!$('pf-peso_formativa').disabled) cambios.peso_formativa = num('peso_formativa', 0, 100, 70); if ($('pf-fiscal')) { cambios.fiscal = $('pf-fiscal').checked; if ($('pf-refuerzo_modo')) cambios.refuerzo_modo = $('pf-refuerzo_modo').value; } cambios.alerta_min_notas = Math.round(num('alerta_min_notas', 1, 20, 2)); cambios.alerta_auto = $('pf-alerta_auto').checked; }
-      if ($('pf-resumen_citas') && !$('pf-resumen_citas').disabled) cambios.resumen_citas = $('pf-resumen_citas').checked;
       await q(sb.from('perfiles').update(cambios).eq('id', D.perfil.id)); Object.assign(D.perfil, cambios); toast('Perfil guardado'); render();
     }
     if (f.id === 'f-clave') {

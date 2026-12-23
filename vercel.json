@@ -51,11 +51,5 @@
       "source": "/c/:t",
       "destination": "/api/citacion?t=:t"
     }
-  ],
-  "crons": [
-    {
-      "path": "/api/citas-diarias",
-      "schedule": "0 11 * * *"
-    }
   ]
 }

@@ -53,6 +53,3 @@ drop policy if exists citas_borrar on public.citas;
 create policy citas_borrar on public.citas for delete using (docente_id = auth.uid() and public.licencia_vigente());
 grant select, insert, update, delete on public.citas to authenticated;
 grant all on public.citas to service_role;
-
--- Correo de cada mañana «Hoy te visitan» (plan Pro, el docente lo activa en Mi perfil)
-alter table public.perfiles add column if not exists resumen_citas boolean not null default false;
