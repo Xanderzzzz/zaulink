@@ -161,7 +161,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 58;
+const VERSION = 59;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -951,7 +951,9 @@ function finalAsig(c, a, estId) {
   return { an, sup, fin, puedeSup, nt, estado };
 }
 const ESTADO = { aprobado: 'Aprueba', curso: 'Año en curso', supletorio: 'Supletorio', noaprueba: 'No alcanza' };
-const asigsDelCurso = c => D.asignaturas.filter(a => D.actividades.some(x => x.curso_id === c && x.asignatura_id === a.id));
+// Asignaturas con notas en el curso: por insumos o traídas del Excel del docente
+const asigsDelCurso = c => D.asignaturas.filter(a => D.actividades.some(x => x.curso_id === c && x.asignatura_id === a.id)
+  || [...(D.ntri[c]?.keys() || [])].some(k => k.startsWith(a.id + '|')));
 const alertaDe = (estId, a, t) => D.alertas.find(x => x.estudiante_id === estId && x.asignatura_id === a && x.trimestre === t);
 
 // Estudiantes bajo la nota mínima en el trimestre elegido (todas las asignaturas del curso)
@@ -972,7 +974,7 @@ function valoresDe(e, extra = {}) {
 function mensajeAlerta(e, asigId, t) {
   const tp = D.tipos.find(x => x.clave === 'alerta_notas');
   const r = promTri(e.curso_id, asigId, t, e.id);
-  const notas = r ? r.notas.map(([x, v]) => `- ${x.nombre} (${SEC_CORTO[secDe(x)]}): ${f2(v)}`).join('\n') : '';
+  const notas = r ? (r.imp ? `- Nota del ${t}.º trimestre: ${f2(r.p)}` : r.notas.map(([x, v]) => `- ${x.nombre} (${SEC_CORTO[secDe(x)]}): ${f2(v)}`).join('\n')) : '';
   const v = valoresDe(e, { asignatura: asignatura(asigId)?.nombre || '', trimestre: ORD[t - 1], promedio: f2(r?.p), notas });
   const asunto = llenar(tp?.asunto || 'Aviso de bajo rendimiento académico - {estudiante} ({curso})', v);
   const cuerpo = llenar(tp?.cuerpo || 'Su representado/a {estudiante} registra un promedio de {promedio}/10 en {asignatura} ({trimestre} trimestre).\n\n{notas}\n\n{firma}', v);
@@ -1733,10 +1735,8 @@ async function guardarPegado() {
   const ts = [...new Set(filas.map(f => f.trimestre))].sort();
   U.pegar = false; U.pegData = null; U.pegTxt = ''; U.nTri = ts[0];
   toast(`✓ Guardadas ${filas.length} notas (${ts.map(t => t + '.º').join(', ')} trimestre)`);
-  vNotas();
-  ests0(c).forEach(e => ts.forEach(t => programarAlerta(e.id, a, t)));
+  vNotas(); // los avisos a representantes se envían desde «Estudiantes en riesgo» (no automáticos al pegar)
 }
-const ests0 = c => estDe(c);
 async function guardarImportada(el) {
   const c = U.nCurso, a = U.nAsig, t = U.nTri, estId = el.dataset.imp, txt = el.value.trim().replace(',', '.'), k = a + '|' + t + '|' + estId, antes = D.ntri[c]?.get(k) ?? null;
   try {
@@ -1746,7 +1746,7 @@ async function guardarImportada(el) {
   } catch (err) { toast(/notas_trimestre/i.test(String(err?.message)) ? 'Falta actualizar la base de datos: ejecuta supabase/13_notas_trimestre.sql en Supabase.' : errorTxt(err)); el.value = f2(antes); return; }
   const fila = el.closest('tr'); const l = fila?.querySelector('.letra'); const v = D.ntri[c].get(k);
   if (l) l.textContent = v == null ? '' : cualitativa(v, formato())?.sigla || '';
-  el.value = f2(v); pintarFila(estId); pintarRiesgo(); programarAlerta(estId, a, t);
+  el.value = f2(v); pintarFila(estId); pintarRiesgo();
 }
 
 // ---------- SIEE del Ministerio: código con las notas para el botón de autollenado ----------
