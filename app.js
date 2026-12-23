@@ -108,7 +108,7 @@ const esPro = () => D.perfil?.rol === 'admin' || D.perfil?.plan === 'pro';
 const modulo = m => esPro(); // todas las funciones extra dependen del plan
 const NOMBRE_PLAN = { basico: 'Básico', pro: 'Pro' };
 const gmailActivo = () => !!(U.correo?.conectado && U.correo?.activo);
-const limiteCorreos = () => gmailActivo() ? (LIMITES?.gmail || 150) : esPro() ? (LIMITES?.pro || 80) : (LIMITES?.basico || 25);
+const limiteCorreos = () => gmailActivo() ? (LIMITES?.gmail || 150) : esPro() ? (LIMITES?.pro || 150) : (LIMITES?.basico || 50);
 const correosHoy = () => { const h = iso(new Date()); return D.coms.filter(c => c.canal === 'correo' && iso(new Date(c.creado)) === h).length; };
 const CANDADO = '<svg class="candado-ico" viewBox="0 0 24 24" aria-label="bloqueado"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 0 1 6 0v3z"/></svg>';
 const esAdmin = () => D.perfil?.rol === 'admin';
@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 63;
+const VERSION = 64;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -954,7 +954,7 @@ async function vAdmin() {
    <label>Correo (será su usuario)<input id="a-email" type="email" required></label>
    <label>Contraseña temporal<input id="a-clave" value="${genClave()}" required minlength="8"></label>
    <label>Licencia hasta<input id="a-hasta" type="date" value="${iso(en1)}"></label>
-   <label>Plan<select id="a-plan"><option value="basico">Básico (${LIMITES?.basico || 25} correos/día)</option><option value="pro">Pro (todo incluido)</option></select></label>
+   <label>Plan<select id="a-plan"><option value="basico">Básico (${LIMITES?.basico || 50} correos/día)</option><option value="pro">Pro (todo incluido)</option></select></label>
    <button class="pri">Crear cuenta</button>
    <p class="sample">Entrégale al docente su correo y la contraseña temporal; podrá cambiarla en «Mi perfil».</p>
   </form>

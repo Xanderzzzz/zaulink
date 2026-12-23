@@ -25,7 +25,7 @@ export default async function handler(req, res) {
     } catch {}
   }
   const contacto = { nombre: env('NOMBRE_MARCA', 'ZauLink'), correo: correoSoporte, telefono };
-  const limites = { basico: parseInt(env('LIMITE_BASICO', '25'), 10) || 25, pro: parseInt(env('LIMITE_DIARIO', '80'), 10) || 80, gmail: parseInt(env('LIMITE_GMAIL', '150'), 10) || 150 };
+  const limites = { basico: parseInt(env('LIMITE_BASICO', '50'), 10) || 50, pro: parseInt(env('LIMITE_DIARIO', '150'), 10) || 150, gmail: parseInt(env('LIMITE_GMAIL', '150'), 10) || 150 };
   responder(res, 200, { url, anonKey, marca: env('NOMBRE_MARCA', 'ZauLink'), contacto, limites, gmail: !!(env('GOOGLE_CLIENT_ID') && env('GOOGLE_CLIENT_SECRET')),
     beta: /^(si|sí|true|1)$/i.test(env('MODO_BETA', 'no')) });   // Etiqueta «Beta»: apagada salvo MODO_BETA=si
 }
