@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 65;
+const VERSION = 66;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -365,23 +365,27 @@ function iniciarGuia(tab) {
 function cerrarGuia() { const tab = U.guia?.tab; U.guia = null; $('guia')?.remove(); window.removeEventListener('resize', pintarGuia); if (tab) marcarGuia(tab); }
 function pintarGuia() {
   const G = U.guia; if (!G) return;
-  const paso = G.pasos[G.i], el = paso.sel();
-  if (!el) { if (G.i < G.pasos.length - 1) { G.i++; return pintarGuia(); } return cerrarGuia(); }
-  el.scrollIntoView({ block: 'center', behavior: 'instant' });
-  const r = el.getBoundingClientRect(), pad = 8, movil = innerWidth < 640;
+  try { dibujarGuia(G); } catch (e) { console.error('Guía', e); dibujarGuia(G, true); }
+}
+function dibujarGuia(G, sinLuz) {
+  const paso = G.pasos[G.i], el = sinLuz ? null : paso.sel();
+  if (!el && !sinLuz) { if (G.i < G.pasos.length - 1) { G.i++; return pintarGuia(); } return cerrarGuia(); }
+  // Algunas versiones de WebView (app de Android) no aceptan todas las opciones de scrollIntoView
+  if (el) try { el.scrollIntoView({ block: 'center' }); } catch { try { el.scrollIntoView(); } catch {} }
+  const r = el ? el.getBoundingClientRect() : { left: innerWidth / 2, top: innerHeight / 3, width: 0, height: 0 }, pad = 8, movil = innerWidth < 640;
   let caja = $('guia');
   if (!caja) { caja = document.createElement('div'); caja.id = 'guia'; document.body.appendChild(caja); window.addEventListener('resize', pintarGuia); }
   const hx = Math.max(4, r.left - pad), hy = Math.max(4, r.top - pad), hw = Math.min(innerWidth - 8, r.width + pad * 2), hh = Math.min(innerHeight - 8, r.height + pad * 2);
   const abajo = hy + hh + 230 < innerHeight;
   const posNube = movil ? 'left:12px;right:12px;bottom:12px' : `left:${Math.min(Math.max(12, hx), innerWidth - 392)}px;${abajo ? `top:${hy + hh + 14}px` : `bottom:${innerHeight - hy + 14}px`}`;
-  caja.innerHTML = `<div class="guia-luz" style="left:${hx}px;top:${hy}px;width:${hw}px;height:${hh}px"></div>
+  caja.innerHTML = `${el ? `<div class="guia-luz" style="left:${hx}px;top:${hy}px;width:${hw}px;height:${hh}px"></div>` : '<div class="guia-fondo"></div>'}
    <div class="guia-nube${movil ? ' movil' : abajo ? ' abajo' : ' arriba'}" role="dialog" aria-modal="true" aria-labelledby="guia-t" style="${posNube}">
     <small>${esc(GUIAS[G.tab].titulo)} · ${G.i + 1} de ${G.pasos.length}</small>
     <b id="guia-t">${esc(paso.t)}</b>
     <p>${esc(paso.d)}</p>
     <div class="guia-bot"><button data-guia="saltar">Saltar guía</button><span></span>${G.i ? '<button data-guia="atras">Anterior</button>' : ''}<button class="pri" data-guia="sig">${G.i < G.pasos.length - 1 ? 'Siguiente' : 'Entendido'}</button></div>
    </div>`;
-  caja.querySelector('[data-guia="sig"]').focus({ preventScroll: true });
+  try { caja.querySelector('[data-guia="sig"]').focus({ preventScroll: true }); } catch {}
 }
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-guia], #guia-ayuda'); if (!b) return;
