@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 69;
+const VERSION = 70;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -1551,6 +1551,9 @@ async function cppVista(imprimir, generar = cppWord) {
     const b64 = await generar(); await cargarWordLibs(true);
     box.innerHTML = '<div id="cpp-doc" class="word-vista"></div>';
     await window.docx.renderAsync(new Blob([b64aBytes(b64)], { type: MIME_DOCX }), $('cpp-doc'), null, { inWrapper: true, breakPages: true, ignoreLastRenderedPageBreak: true });
+    // En pantallas angostas (celular) la hoja se reduce para que se vea completa, sin cortarse
+    const w = $('cpp-doc').querySelector('.docx-wrapper'), sec = w?.querySelector('section.docx');
+    if (sec) { const z = Math.min(1, ($('cpp-doc').clientWidth - 8) / (sec.offsetWidth + 32)); w.style.setProperty('--z', z.toFixed(3)); }
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (imprimir) {
       // La hoja ya trae sus márgenes de Word: se imprime sin los márgenes del navegador

@@ -401,3 +401,4 @@ label.check input[type=checkbox]{flex:none}
 .nom-tabla td.num{text-align:center}
 .nom-tabla input[type=checkbox]{width:20px;height:20px}
 .nom-tabla input:not([type]){min-width:120px;padding:6px}
+@media screen{#cpp-doc .docx-wrapper{zoom:var(--z,1)}}
