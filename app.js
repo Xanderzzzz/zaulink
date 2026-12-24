@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 70;
+const VERSION = 71;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -1545,12 +1545,25 @@ function agregarFotosWord(b64, fotos) {
   return zip.generate({ type: 'base64', mimeType: MIME_DOCX, compression: 'DEFLATE' });
 }
 
+// docx-preview pone las imágenes flotantes (franjas, logos del membrete) donde cae el texto del párrafo.
+// Word las ubica desde el margen (columna) y desde el inicio del párrafo: aquí se recolocan igual.
+function acomodarFlotantes(raiz) {
+  raiz.querySelectorAll('section.docx [style*="width: 0px"][style*="position: relative"]').forEach(w => {
+    const p = w.closest('p'); if (!p || !w.querySelector('img, svg')) return;
+    const ml = parseFloat(getComputedStyle(p).marginLeft) || 0;
+    p.style.position = 'relative';
+    w.style.position = 'absolute'; w.style.left = `calc(${w.style.left || '0pt'} - ${ml}px)`; w.style.top = w.style.top || '0pt';
+    // Las franjas del membrete van detrás del texto, como en Word
+    if (w.closest('header, footer')) { w.style.zIndex = '-1'; w.closest('section.docx').style.isolation = 'isolate'; }
+  });
+}
 async function cppVista(imprimir, generar = cppWord) {
   const box = $('cpp-vista'); box.innerHTML = '<p class="sample">Preparando el documento…</p>';
   try {
     const b64 = await generar(); await cargarWordLibs(true);
     box.innerHTML = '<div id="cpp-doc" class="word-vista"></div>';
     await window.docx.renderAsync(new Blob([b64aBytes(b64)], { type: MIME_DOCX }), $('cpp-doc'), null, { inWrapper: true, breakPages: true, ignoreLastRenderedPageBreak: true });
+    acomodarFlotantes($('cpp-doc'));
     // En pantallas angostas (celular) la hoja se reduce para que se vea completa, sin cortarse
     const w = $('cpp-doc').querySelector('.docx-wrapper'), sec = w?.querySelector('section.docx');
     if (sec) { const z = Math.min(1, ($('cpp-doc').clientWidth - 8) / (sec.offsetWidth + 32)); w.style.setProperty('--z', z.toFixed(3)); }

@@ -402,3 +402,5 @@ label.check input[type=checkbox]{flex:none}
 .nom-tabla input[type=checkbox]{width:20px;height:20px}
 .nom-tabla input:not([type]){min-width:120px;padding:6px}
 @media screen{#cpp-doc .docx-wrapper{zoom:var(--z,1)}}
+/* Vista previa de Word: si el equipo no tiene Arial Black (Android, Linux), se usa Archivo Black (licencia OFL) */
+@font-face{font-family:'Arial Black';src:local('Arial Black'),local('ArialBlack'),url(/formatos/fuentes/archivo-black.woff2) format('woff2');font-display:swap}
