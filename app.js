@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 68;
+const VERSION = 69;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -1015,6 +1015,7 @@ function vPerfil() {
    <label>Correo donde recibes las respuestas de los representantes<input id="pf-correo_respuesta" type="email" value="${esc(p.correo_respuesta)}"></label>
    <label>Código de país para WhatsApp<input id="pf-pais" inputmode="numeric" value="${esc(p.pais)}"></label>
    <label>Tu teléfono (WhatsApp)${esAdmin() ? ' · los docentes lo usarán para contactarte' : ''}<input id="pf-telefono" inputmode="tel" value="${esc(p.telefono || '')}" placeholder="0991234567"></label>
+   <label>Jornada en la que trabajas (se usa en los reportes y citaciones de tu institución)<select id="pf-jornada">${JORNADAS.map(j => `<option value="${j}" ${j === jornadaDoc() ? 'selected' : ''}>${j[0] + j.slice(1).toLowerCase()}</option>`).join('')}</select></label>
    ${modulo('calificaciones') ? `<h2 style="margin-top:8px">Calificaciones</h2>
    <div class="row"><label>Nota mínima (bajo esta nota hay riesgo)<input id="pf-umbral" type="number" min="1" max="10" step="0.01" value="${esc(p.umbral ?? 7)}"></label>
    <label>Peso de la evaluación formativa (%)<input id="pf-peso_formativa" type="number" min="0" max="100" step="1" value="${esc(fiscal() ? 70 : p.peso_formativa ?? 70)}" ${fiscal() ? 'disabled' : ''}></label></div>
@@ -1102,6 +1103,9 @@ const secDe = x => x.tipo === 'sumativa' ? 'S' : (Number(x.parcial) === 2 ? 2 : 
 // Refuerzo pedagógico (Anexo 13, 4.2): es un aporte formativo más del parcial
 const esRef = x => x.tipo !== 'sumativa' && (x.refuerzo === true || /^refuerzo/i.test(String(x.nombre || '')));
 // Variante por insumo (si el MIEE lo dispone): cada lección, tarea… tiene su propio refuerzo, que se promedia con esa nota
+// Jornada del docente: se elige en Mi perfil (columna perfiles.jornada, SQL 17); si aún no existe, se recuerda en este equipo.
+const JORNADAS = ['MATUTINA', 'VESPERTINA', 'NOCTURNA'];
+const jornadaDoc = () => JORNADAS.includes(D.perfil?.jornada) ? D.perfil.jornada : lsGet('jornada', 'VESPERTINA');
 const refModo = () => D.perfil?.refuerzo_modo === 'insumo' ? 'insumo' : 'parcial';
 const nombreRefDe = x => 'Refuerzo de ' + x.nombre;
 const baseDeRef = x => !esRef(x) ? null : D.actividades.find(a => a.id === x.refuerzo_de)
@@ -1364,7 +1368,7 @@ const dmy = s => { const d = new Date(s); return `${String(d.getDate()).padStart
 const claveDe = h => tipo(h.tipo_id)?.clave || (/rendimiento/i.test(h.tipo_nombre || '') ? 'alerta_notas' : '');
 
 function cppEstado() {
-  if (!U.cpp) U.cpp = { curso: null, est: '', asig: '', fecha: iso(new Date()), jornada: lsGet('jornada', 'VESPERTINA'), motivos: {}, acciones: {}, informe: '', accTxt: '', anexos: '' };
+  if (!U.cpp) U.cpp = { curso: null, est: '', asig: '', fecha: iso(new Date()), jornada: jornadaDoc(), motivos: {}, acciones: {}, informe: '', accTxt: '', anexos: '' };
   const s = U.cpp;
   if (!curso(s.curso)) s.curso = U.cursoId && curso(U.cursoId) ? U.cursoId : D.cursos[0]?.id || null;
   if (!s.asig || !asignatura(s.asig)) s.asig = D.asignaturas.find(a => a.nombre === U.asig)?.id || D.asignaturas[0]?.id || '';
@@ -1629,7 +1633,7 @@ const amzNumero = c => numConv(c, 'amazonas', 4);
 // Citación de la U.E. Luis Enrique Raza Bolaños: número, jornada, fecha y hora para presentarse, motivo y firmas
 function esquelaBolanos(c) {
   const e = estudiante(c.estudiante_id), [cur, par] = partirCurso(curso(e?.curso_id)?.nombre), [y, m, d] = (c.emitida || iso(new Date())).split('-').map(Number);
-  const j = /^m/i.test(lsGet('jornada', 'VESPERTINA')) ? 'M' : 'V', mot = [tipo(c.tipo_id)?.nombre || 'Convocatoria', c.asignatura].filter(Boolean).join(' · ');
+  const j = /^m/i.test(jornadaDoc()) ? 'M' : /^v/i.test(jornadaDoc()) ? 'V' : '', mot = [tipo(c.tipo_id)?.nombre || 'Convocatoria', c.asignatura].filter(Boolean).join(' · ');
   return `<div class="esq esq-lerb">
    <div class="lerb-cab"><img src="/formatos/bolanos-logo.png" alt=""><div><b>UNIDAD EDUCATIVA “LUIS ENRIQUE RAZA BOLAÑOS”</b><span>AÑO ESCOLAR ${anioLectivo(new Date(y, m - 1, d))}</span></div></div>
    <p class="lerb-l"><span>Fecha: <u>${d} de ${MESES[m - 1]} de ${y}</u></span><span>Nº <b>${numConv(c, 'bolanos', 3)}</b></span></p>
@@ -1694,7 +1698,6 @@ function vConvocatorias() {
     : `<div class="panel noprint">
       <h2>Convocatorias por imprimir</h2>
       <p class="sample">Cada convocatoria que envías desde <b>Comunicados</b> (por correo o WhatsApp) se agrega aquí sola, con sus datos. Se imprimen 4 por hoja A4 horizontal, listas para recortar.</p>
-      ${instActual() === 'bolanos' ? `<label style="max-width:260px">Jornada que se marca en las citaciones<select id="conv-jornada">${['MATUTINA', 'VESPERTINA'].map(j => `<option ${/^m/i.test(lsGet('jornada', 'VESPERTINA')) === (j === 'MATUTINA') ? 'selected' : ''}>${j}</option>`).join('')}</select></label>` : ''}
       ${pend.length ? `<ul class="conv-lista">${pend.map(c => fila(c)).join('')}</ul>
        <div class="acciones"><button class="pri" id="conv-imprimir" ${sel.length ? '' : 'disabled'}>Imprimir ${sel.length} convocatoria${sel.length === 1 ? '' : 's'} (${Math.ceil(sel.length / 4) || 0} hoja${Math.ceil(sel.length / 4) === 1 ? '' : 's'})</button></div>
        ${U.convPreguntar ? `<div class="conv-ok"><b>¿Se imprimieron bien?</b> <button class="sm pri" id="conv-marcar">Sí, quitarlas de la lista</button> <button class="sm" id="conv-nomarcar">No, dejarlas</button></div>` : ''}`
@@ -2987,6 +2990,7 @@ document.addEventListener('submit', async ev => {
     if (f.id === 'f-perfil') {
       const cambios = {}; ['nombre', 'firma', 'institucion', 'lugar', 'correo_respuesta', 'pais'].forEach(k => cambios[k] = $('pf-' + k).value.trim());
       if ($('pf-telefono') && 'telefono' in D.perfil) cambios.telefono = $('pf-telefono').value.trim();
+      if ($('pf-jornada')) { lsSet('jornada', $('pf-jornada').value); if ('jornada' in D.perfil) cambios.jornada = $('pf-jornada').value; if (U.cpp) U.cpp.jornada = $('pf-jornada').value; }
       const num = (k, min, max, def) => { const v = Number(String($('pf-' + k).value).replace(',', '.')); return isFinite(v) && v >= min && v <= max ? v : def; };
       if ($('pf-umbral')) { cambios.umbral = num('umbral', 1, 10, 7); if (!$('pf-peso_formativa').disabled) cambios.peso_formativa = num('peso_formativa', 0, 100, 70); if ($('pf-fiscal')) { cambios.fiscal = $('pf-fiscal').checked; if ($('pf-refuerzo_modo')) cambios.refuerzo_modo = $('pf-refuerzo_modo').value; } cambios.alerta_min_notas = Math.round(num('alerta_min_notas', 1, 20, 2)); cambios.alerta_auto = $('pf-alerta_auto').checked; }
       await q(sb.from('perfiles').update(cambios).eq('id', D.perfil.id)); Object.assign(D.perfil, cambios); toast('Perfil guardado'); render();
@@ -3025,7 +3029,6 @@ document.addEventListener('change', async ev => {
   }
   if (id === 'gm-activo') { try { await api('/api/gmail', { accion: 'pausar', activo: el.checked }); U.correo.activo = el.checked; toast(el.checked ? 'Tus correos saldrán desde tu Gmail' : 'En pausa: los correos salen desde ZauLink'); } catch (e) { toast(errorTxt(e)); } vPerfil(); return; }
   if (id === 'pf-usarfirma') { await guardarFirma({ usar_firma: el.checked }); vPerfil(); return; }
-  if (id === 'conv-jornada') { lsSet('jornada', el.value); if (U.cpp) U.cpp.jornada = el.value; vConvocatorias(); toast('Jornada: ' + el.value.toLowerCase()); return; }
   if (id === 'nom-asig') { U.nom.asig = el.value; return; }
   if (id === 'nom-tri') { U.nom.tri = Number(el.value); return; }
   if (id === 'nom-fecha') { U.nom.fecha = el.value || iso(new Date()); vNomina(); return; }
@@ -3033,7 +3036,7 @@ document.addEventListener('change', async ev => {
   if (id === 'nom-acurso') { U.nom.aCurso = el.value; vNomina(); return; }
   if (el.dataset?.nomcurso) { U.nom.cursos[el.dataset.nomcurso] = el.checked; return; }
   if (el.dataset?.nomchk) { const [k, m] = el.dataset.nomchk.split(/\|(?=[a-z]+$)/); const f = U.nom.filas.find(x => x.k === k); if (f) f[m] = el.checked; return; }
-  if (id === 'cpp-jornada') { U.cpp.jornada = el.value; lsSet('jornada', el.value); return; }
+  if (id === 'cpp-jornada') { U.cpp.jornada = el.value; return; }
   if (id === 'cpp-fecha') { U.cpp.fecha = el.value || iso(new Date()); return; }
   if (el.dataset.convsel) { U.convSel[el.dataset.convsel] = el.checked; vConvocatorias(); return; }
   if (el.dataset.cppm) { cppMarcar(el.dataset.cppm, el.checked); vCPP(); return; }

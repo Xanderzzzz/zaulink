@@ -47,7 +47,8 @@ export default async function handler(req, res) {
     if (c.vence && c.vence < hoyEc()) return noValido('El enlace ya venció.');
     const [{ data: e }, { data: p }] = await Promise.all([
       admin.from('estudiantes').select('nombre,curso_id,representante').eq('id', c.estudiante_id).maybeSingle(),
-      admin.from('perfiles').select('nombre,firma_img,usar_firma').eq('id', c.docente_id).maybeSingle()
+      admin.from('perfiles').select('nombre,firma_img,usar_firma,jornada').eq('id', c.docente_id).maybeSingle()
+        .then(r => r.error ? admin.from('perfiles').select('nombre,firma_img,usar_firma').eq('id', c.docente_id).maybeSingle() : r)
         .then(r => r.error ? admin.from('perfiles').select('nombre').eq('id', c.docente_id).maybeSingle() : r),
     ]);
     if (!e) return noValido('El enlace ya no está disponible.');
@@ -65,7 +66,7 @@ export default async function handler(req, res) {
  <div class="cab lerbc"><img src="/formatos/bolanos-logo.png" alt=""><div><b>UNIDAD EDUCATIVA “LUIS ENRIQUE RAZA BOLAÑOS”</b><span>AÑO ESCOLAR ${esc(anioLectivo(c.emitida))}</span></div></div>
  <p style="display:flex;justify-content:space-between"><span>Fecha: <u>${esc(fechaLarga(c.emitida))}</u></span><span>Nº <b>${String(count || 1).padStart(3, '0')}</b></span></p>
  <p>Estudiante: <u>${esc(e.nombre)}</u></p>
- <p>Año/Curso: <u>${esc(cur)}</u> Paralelo: <u>${esc(par || '—')}</u></p>
+ <p>Año/Curso: <u>${esc(cur)}</u> Paralelo: <u>${esc(par || '—')}</u> Jornada M <u style="display:inline-block;min-width:22px;text-align:center"><b>${/^M/.test(p?.jornada || '') ? 'X' : '&nbsp;'}</b></u> V <u style="display:inline-block;min-width:22px;text-align:center"><b>${/^V/.test(p?.jornada || '') ? 'X' : '&nbsp;'}</b></u></p>
  <p>Fecha a presentarse al DECE: <u>${esc(diaReunion(c.fecha_reunion))}</u> Hora: <u>${esc(c.hora_reunion || '')}</u></p>
  <p>Motivo: <u>${esc(mot)}</u></p>
  <p style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">Reporta: <u>${esc(p?.nombre || '')}</u> <span>Firma: <u style="display:inline-block;min-width:150px;height:44px;text-align:center;vertical-align:bottom">${firmaOk ? `<img src="${p.firma_img}" alt="" style="max-height:44px;max-width:150px">` : ''}</u></span></p>
