@@ -406,3 +406,5 @@ label.check input[type=checkbox]{flex:none}
 @font-face{font-family:'Arial Black';src:local('Arial Black'),local('ArialBlack'),url(/formatos/fuentes/archivo-black.woff2) format('woff2');font-display:swap}
 .recep{display:inline-block;margin-top:4px;font-size:12.5px;padding:2px 8px;border-radius:999px;background:#fff4e0;color:#8a5300}
 .recep.si{background:#e3f5ea;color:#1e6b3b;font-weight:600}
+.esq{position:relative}
+.esq-sello{flex:none;margin:-1mm 0 0;text-align:center;font:bold 6.8pt/1.2 Arial,sans-serif;color:#1e6b3b;background:#fff;padding:.3mm 1mm;border-top:.3mm dashed #1e6b3b}

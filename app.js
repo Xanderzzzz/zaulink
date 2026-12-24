@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 72;
+const VERSION = 73;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -1702,9 +1702,12 @@ function esquelaHTML(c) {
    </div>
   </div>`;
 }
+// Sello al pie de la tarjeta, solo si el representante ya confirmó la recepción (no toca los campos del formato)
+const selloRecibido = c => c?.recibido_en ? `<div class="esq-sello">✓ Recepción electrónica confirmada por el representante el ${esc(fechaHoraCorta(c.recibido_en))} (${esc(CANAL_REC[c.recibido_canal] || 'enlace')}) · ZauLink</div>` : '';
+const esquelaConSello = c => { const h = esquelaHTML(c), s = selloRecibido(c); return s ? h.replace(/<\/div>\s*$/, s + '</div>') : h; };
 function hojasConv(lista) {
   const hojas = []; for (let i = 0; i < lista.length; i += 4) hojas.push(lista.slice(i, i + 4));
-  return hojas.map(h => `<div class="conv-hoja">${h.map(c => `<div class="conv-celda">${esquelaHTML(c)}</div>`).join('')}${'<div class="conv-celda"></div>'.repeat(4 - h.length)}</div>`).join('');
+  return hojas.map(h => `<div class="conv-hoja">${h.map(c => `<div class="conv-celda">${esquelaConSello(c)}</div>`).join('')}${'<div class="conv-celda"></div>'.repeat(4 - h.length)}</div>`).join('');
 }
 function ajustarHojas() {
   const box = $('conv-hojas'); if (!box) return;

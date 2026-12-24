@@ -22,7 +22,7 @@ function bloqueRecibido(c, t) {
 <script>document.getElementById('btnok').onclick=async function(){var b=this;b.disabled=true;b.textContent='Registrando…';
 var canal=/[?&]v=correo(&|$)/.test(location.search)?'correo':'whatsapp';
 try{var r=await fetch('/api/citacion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:${JSON.stringify(t)},canal:canal})});var j=await r.json();
-if(!r.ok)throw new Error(j.error||'No se pudo registrar');document.getElementById('rec').innerHTML='<div><p class="ok">✓ Recepción confirmada</p><p>Gracias. El docente ya puede ver que usted recibió la convocatoria ('+j.fecha+').</p></div>';}
+if(!r.ok)throw new Error(j.error||'No se pudo registrar');document.getElementById('rec').innerHTML='<div><p class="ok">✓ Recepción confirmada</p><p>Gracias. El docente ya puede ver que usted recibió la convocatoria ('+j.fecha+').</p></div>';setTimeout(function(){location.reload();},1800);}
 catch(e){b.disabled=false;b.textContent='Confirmo que recibí esta convocatoria';alert(e.message||'No se pudo registrar. Intente de nuevo.');}};</script>`;
 }
 const esRobot = ua => /bot|crawler|spider|preview|facebookexternalhit|whatsapp|telegram|slack|discord|skype|curl|wget|python|headless/i.test(String(ua || ''));
@@ -47,6 +47,7 @@ table{border-collapse:collapse;font-size:11px}td{border:1px solid #000;padding:3
 .rec{max-width:560px;margin:0 auto 14px;padding:0 12px}.rec>div{background:#fff;border:2px solid #1e8e4f;border-radius:14px;padding:16px;text-align:center;display:grid;gap:10px}
 .rec p{margin:0;font-size:15px}.rec .ok{color:#1e6b3b;font-weight:700;font-size:17px}.btnok{border:0;background:#1e8e4f;color:#fff;font-weight:700;font-size:18px;padding:16px 18px;border-radius:12px;cursor:pointer;width:100%}
 .btnok[disabled]{opacity:.6}
+.sello{margin-top:6px!important;padding-top:6px;border-top:1px dashed #1e6b3b;color:#1e6b3b;font:bold 12px/1.3 Arial,sans-serif;text-align:center}
 @media print{@page{size:A5 landscape;margin:8mm}body{background:#fff}.top,.nota,.rec{display:none}.hoja{padding:0}.esq{max-width:none;font-size:12.5px}}
 </style></head><body>${cuerpo}</body></html>`;
 }
@@ -72,8 +73,9 @@ export default async function handler(req, res) {
     } catch (err) { console.error(err); return responder(res, 500, { error: 'No se pudo registrar. Intente más tarde.' }); }
   }
   const t = String(req.query?.t || '').trim();
-  let extra = '';
-  const html = (code, titulo, cuerpo) => { if (code === 200 && extra) cuerpo = cuerpo.replace('<div class="hoja">', extra + '<div class="hoja">'); res.statusCode = code; res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(pagina(titulo, cuerpo)); };
+  let extra = '', sello = '';
+  const html = (code, titulo, cuerpo) => { if (code === 200 && extra) cuerpo = cuerpo.replace('<div class="hoja">', extra + '<div class="hoja">');
+    if (code === 200 && sello) cuerpo = cuerpo.replace(/<\/div><\/div>\s*<p class="nota">/, m => sello + m); res.statusCode = code; res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(pagina(titulo, cuerpo)); };
   const noValido = txt => html(404, 'Enlace no disponible', `<div class="msg"><h2>Enlace no disponible</h2><p>${txt}</p><p>Si necesita la citación, comuníquese con el docente o la institución.</p></div>`);
   if (!/^[A-Za-z0-9]{16,40}$/.test(t)) return noValido('El enlace no es válido.');
   try {
@@ -82,6 +84,7 @@ export default async function handler(req, res) {
     if (!c) return noValido('El enlace no es válido o fue anulado.');
     if (c.vence && c.vence < hoyEc()) return noValido('El enlace ya venció.');
     extra = bloqueRecibido(c, t);
+    if (c.recibido_en) sello = `<p class="sello">✓ Recepción electrónica confirmada por el representante el ${esc(fechaHoraEc(c.recibido_en))} (${esc(CANAL[c.recibido_canal] || 'enlace')}) · ZauLink</p>`;
     if ('abierto_en' in c && !c.abierto_en && !esRobot(req.headers?.['user-agent'])) {
       try { await admin.from('convocatorias').update({ abierto_en: new Date().toISOString() }).eq('id', c.id).is('abierto_en', null); } catch {}
     }
