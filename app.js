@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 66;
+const VERSION = 67;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -1346,6 +1346,7 @@ const INST = {
   cpp: { boton: 'U.E. Consejo Provincial', nombre: 'U.E. Consejo Provincial de Pichincha', reporte: 'Hoja de reporte al tutor', archivo: '/formatos/cpp-reporte-tutor.docx' },
   amazonas: { boton: 'U.E. Amazonas', nombre: 'Institución Educativa Fiscal Amazonas', reporte: 'Hoja de reporte al tutor', archivo: '/formatos/amazonas-reporte-tutor.docx' },
   sucre: { boton: 'U.E. Sucre', nombre: 'Unidad Educativa Sucre', reporte: 'Informe de novedad', archivo: '/formatos/sucre-informe-novedad.docx' },
+  bolanos: { boton: 'U.E. Raza Bolaños', nombre: 'Unidad Educativa «Luis Enrique Raza Bolaños»', reporte: 'Hoja de reporte al tutor', archivo: '/formatos/bolanos-reporte-tutor.docx', nomina: '/formatos/bolanos-nomina-refuerzo.docx' },
 };
 const formatosHab = () => Object.keys(INST).filter(k => esAdmin() || (D.perfil?.modulos || []).includes(k));
 const verCPP = () => formatosHab().length > 0;          // ¿tiene algún formato institucional?
@@ -1540,10 +1541,10 @@ function agregarFotosWord(b64, fotos) {
   return zip.generate({ type: 'base64', mimeType: MIME_DOCX, compression: 'DEFLATE' });
 }
 
-async function cppVista(imprimir) {
+async function cppVista(imprimir, generar = cppWord) {
   const box = $('cpp-vista'); box.innerHTML = '<p class="sample">Preparando el documento…</p>';
   try {
-    const b64 = await cppWord(); await cargarWordLibs(true);
+    const b64 = await generar(); await cargarWordLibs(true);
     box.innerHTML = '<div id="cpp-doc" class="word-vista"></div>';
     await window.docx.renderAsync(new Blob([b64aBytes(b64)], { type: MIME_DOCX }), $('cpp-doc'), null, { inWrapper: true, breakPages: true, ignoreLastRenderedPageBreak: true });
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1622,8 +1623,24 @@ const AMZ_MOTIVOS = [['1', 'Falta a clases'], ['2', 'No cumple tareas'], ['3', '
   ['8', 'Resultados de aprendizaje'], ['9', 'Atrasos recurrentes'], ['10', 'Faltas injustificadas'], ['11', 'Bajo rendimiento'], ['12', 'Otros']];
 const amzMotivo = c => { const k = tipo(c.tipo_id)?.clave || '';
   return { faltas: '10', tareas: '2', indisciplina: '3', celular: '3', conducta: '3', actividades: '4', rendimiento: '11', alerta_notas: '11' }[k] || '12'; };
-const amzNumero = c => { const l = (D.convs || []).filter(x => fmtDe(x) === 'amazonas').sort((a, b) => String(a.creado).localeCompare(String(b.creado)));
-  const i = l.findIndex(x => x.id === c.id); return String(i < 0 ? l.length + 1 : i + 1).padStart(4, '0'); };
+const numConv = (c, f, ceros) => { const l = (D.convs || []).filter(x => fmtDe(x) === f).sort((a, b) => String(a.creado).localeCompare(String(b.creado)));
+  const i = l.findIndex(x => x.id === c.id); return String(i < 0 ? l.length + 1 : i + 1).padStart(ceros, '0'); };
+const amzNumero = c => numConv(c, 'amazonas', 4);
+// Citación de la U.E. Luis Enrique Raza Bolaños: número, jornada, fecha y hora para presentarse, motivo y firmas
+function esquelaBolanos(c) {
+  const e = estudiante(c.estudiante_id), [cur, par] = partirCurso(curso(e?.curso_id)?.nombre), [y, m, d] = (c.emitida || iso(new Date())).split('-').map(Number);
+  const j = /^m/i.test(lsGet('jornada', 'VESPERTINA')) ? 'M' : 'V', mot = [tipo(c.tipo_id)?.nombre || 'Convocatoria', c.asignatura].filter(Boolean).join(' · ');
+  return `<div class="esq esq-lerb">
+   <div class="lerb-cab"><img src="/formatos/bolanos-logo.png" alt=""><div><b>UNIDAD EDUCATIVA “LUIS ENRIQUE RAZA BOLAÑOS”</b><span>AÑO ESCOLAR ${anioLectivo(new Date(y, m - 1, d))}</span></div></div>
+   <p class="lerb-l"><span>Fecha: <u>${d} de ${MESES[m - 1]} de ${y}</u></span><span>Nº <b>${numConv(c, 'bolanos', 3)}</b></span></p>
+   <p>Estudiante: <u>${esc(e?.nombre || '')}</u></p>
+   <p>Año/Curso: <u>${esc(cur)}</u> Paralelo: <u>${esc(par || '—')}</u> Jornada M <u class="lerb-x">${j === 'M' ? 'X' : ''}</u> V <u class="lerb-x">${j === 'V' ? 'X' : ''}</u></p>
+   <p>Fecha a presentarse al DECE: <u>${esc(diaReunion(c.fecha_reunion))}</u> Hora: <u>${esc(c.hora_reunion || '')}</u></p>
+   <p>Motivo: <u>${esc(mot)}</u></p>
+   <p class="lerb-f">Reporta: <u>${esc(D.perfil.nombre || '')}</u> <span class="lerb-firma">Firma: <u>${firmaActiva(D.perfil) ? `<img src="${esc(D.perfil.firma_img)}" alt="">` : ''}</u></span></p>
+   <p class="lerb-r">Recibido por: <u></u></p>
+  </div>`;
+}
 function esquelaAmazonas(c) {
   const e = estudiante(c.estudiante_id), [y, m, d] = (c.emitida || iso(new Date())).split('-').map(Number), mot = amzMotivo(c);
   const chk = ([n, t]) => `<span class="amz-op">${n}. ${esc(t)}<b>${n === mot ? '☒' : '☐'}</b></span>`;
@@ -1639,6 +1656,7 @@ function esquelaAmazonas(c) {
 }
 function esquelaHTML(c) {
   if (fmtDe(c) === 'amazonas') return esquelaAmazonas(c);
+  if (fmtDe(c) === 'bolanos') return esquelaBolanos(c);
   const e = estudiante(c.estudiante_id), [cur, par] = partirCurso(curso(e?.curso_id)?.nombre), [y, m, d] = (c.emitida || iso(new Date())).split('-').map(Number);
   const X = k => c.motivo === k ? 'X' : '';
   return `<div class="esq">
@@ -1686,7 +1704,7 @@ function vConvocatorias() {
   app.innerHTML = avisoLicencia() + plSelector() + cppSub() + cuerpo;
   ajustarHojas();
 }
-const cppSub = () => `<div class="cursos noprint" style="margin-bottom:14px"><button data-cppsub="reporte" aria-pressed="${U.cppSub !== 'conv'}">${esc(INST[instActual()].reporte)}</button><button data-cppsub="conv" aria-pressed="${U.cppSub === 'conv'}">Convocatorias${convDeInst(convPendientes()).length ? ` (${convDeInst(convPendientes()).length})` : ''}</button></div>`;
+const cppSub = () => `<div class="cursos noprint" style="margin-bottom:14px"><button data-cppsub="reporte" aria-pressed="${U.cppSub !== 'conv' && U.cppSub !== 'nomina'}">${esc(INST[instActual()].reporte)}</button><button data-cppsub="conv" aria-pressed="${U.cppSub === 'conv'}">Convocatorias${convDeInst(convPendientes()).length ? ` (${convDeInst(convPendientes()).length})` : ''}</button>${INST[instActual()].nomina ? `<button data-cppsub="nomina" aria-pressed="${U.cppSub === 'nomina'}">Nómina de refuerzo</button>` : ''}</div>`;
 function imprimirConv() {
   let st = $('conv-print'); if (!st) { st = document.createElement('style'); st.id = 'conv-print'; st.textContent = '@page{size:A4 landscape;margin:0}'; document.head.appendChild(st); }
   document.querySelectorAll('.conv-hoja').forEach(h => h.style.zoom = 1);
@@ -1699,6 +1717,7 @@ addEventListener('resize', ajustarHojas);
 
 function vCPP() {
   if (verCPP() && U.cppSub === 'conv') return vConvocatorias();
+  if (verCPP() && U.cppSub === 'nomina' && INST[instActual()].nomina) return vNomina();
   if (!verCPP()) { U.plTab = 'comunicados'; return vPlantillas(); }
   const s = cppEstado(), c = curso(s.curso);
   if (!c) { app.innerHTML = avisoLicencia() + plSelector() + '<div class="panel"><p>Primero crea un curso con estudiantes en <b>Cursos y estudiantes</b>.</p></div>'; return; }
@@ -1761,6 +1780,98 @@ function vCPP() {
     <button id="cpp-auto" class="sm">Volver a generar los textos</button>
    </div>
   </div>` : ''}
+  <div id="cpp-vista"></div>
+  </div>`;
+}
+
+// ---- Nómina de estudiantes a refuerzo pedagógico (U.E. Luis Enrique Raza Bolaños) ----
+// ZauLink propone a quienes tienen promedio bajo la nota mínima; el docente agrega, quita y marca los motivos.
+const NOM_MOT = [['bajo', 'Bajo desempeño'], ['socio', 'Socioemocional / vulnerabilidad'], ['nee', 'Dificultad de aprendizaje (NEE)']];
+function nomEstado() {
+  if (!U.nom) U.nom = { asig: 'todas', tri: U.nTri && U.nTri !== 'A' ? U.nTri : 1, cursos: Object.fromEntries(D.cursos.map(c => [c.id, true])), filas: [], fecha: iso(new Date()), titulo: lsGet('titulo_nom', 'Lic.'), aCurso: D.cursos[0]?.id || '' };
+  return U.nom;
+}
+const nomClave = (est, asig) => est + '|' + (asig || '');
+async function nomBuscar() {
+  const s = nomEstado();
+  if (!modulo('calificaciones')) { toast('La búsqueda automática usa tus Calificaciones. Agrega los estudiantes a mano.'); return; }
+  const cursos = D.cursos.filter(c => s.cursos[c.id]);
+  if (!cursos.length) { toast('Marca al menos un curso'); return; }
+  let nuevos = 0;
+  for (const c of cursos) {
+    try { await cargarNotas(c.id); } catch {}
+    const asigs = s.asig === 'todas' ? asigsDelCurso(c.id) : D.asignaturas.filter(a => a.id === s.asig);
+    for (const a of asigs) for (const e of estDe(c.id)) {
+      const r = promTri(c.id, a.id, s.tri, e.id); if (!r || r.p >= umbral()) continue;
+      const k = nomClave(e.id, a.id), ya = s.filas.find(f => f.k === k);
+      if (ya) { ya.nota = r.p; continue; }
+      s.filas.push({ k, est: e.id, asig: a.id, nota: r.p, bajo: true, socio: false, nee: false, otros: '' }); nuevos++;
+    }
+  }
+  nomOrdenar(); s.buscado = true;
+  toast(nuevos ? `${nuevos} estudiante(s) con promedio menor a ${f2(umbral())} agregados` : `No hay estudiantes nuevos con promedio menor a ${f2(umbral())} en el ${s.tri}.º trimestre`);
+}
+function nomOrdenar() {
+  const cn = f => curso(estudiante(f.est)?.curso_id)?.nombre || '';
+  U.nom.filas.sort((x, y) => cn(x).localeCompare(cn(y), 'es', { numeric: true }) || (estudiante(x.est)?.nombre || '').localeCompare(estudiante(y.est)?.nombre || '', 'es') || (asignatura(x.asig)?.nombre || '').localeCompare(asignatura(y.asig)?.nombre || '', 'es'));
+}
+const conTitulo = (t, n) => /^\s*(lic|msc|mgs?|mag|ing|dra?|prof|phd|tlgo|tec)\b\.?/i.test(n || '') ? (n || '').trim() : [t, n].filter(x => (x || '').trim()).join(' ');
+const nomLugarFecha = f => { const [y, m, d] = f.split('-').map(Number); return `D.M. de Quito a los ${d} día${d === 1 ? '' : 's'} del mes de ${MESES[m - 1]} del ${y}`; };
+function nomDatos() {
+  const s = nomEstado(), X = v => v ? 'X' : '';
+  return { lugar_fecha: nomLugarFecha(s.fecha), anio_txt: anioLectivo(new Date(s.fecha + 'T12:00')).replace('-', ' – '), docente: conTitulo(s.titulo, D.perfil.nombre),
+    filas: s.filas.map((f, i) => { const e = estudiante(f.est); return { n: i + 1, nombre: e?.nombre || '', curso: curso(e?.curso_id)?.nombre || '', asignatura: asignatura(f.asig)?.nombre || '', m_bajo: X(f.bajo), m_socio: X(f.socio), m_nee: X(f.nee), m_otros: (f.otros || '').trim() }; }) };
+}
+async function nomWord() {
+  const s = nomEstado(); if (!s.filas.length) throw new Error('Agrega al menos un estudiante a la nómina.');
+  await cargarWordLibs();
+  const k = 'nom_' + instActual();
+  if (!cppPlantillas[k]) { const r = await fetch(INST[instActual()].nomina, { cache: 'no-cache' }); if (!r.ok) throw new Error('No se pudo cargar el formato. Revisa tu internet.'); cppPlantillas[k] = bytesAb64(await r.arrayBuffer()); }
+  return rellenarWord(cppPlantillas[k], nomDatos());
+}
+function vNomina() {
+  const s = nomEstado(), cal = modulo('calificaciones');
+  const ests = estDe(s.aCurso);
+  const fila = f => { const e = estudiante(f.est);
+    return `<tr><td><b>${esc(e?.nombre || '(eliminado)')}</b><br><small>${esc(curso(e?.curso_id)?.nombre || '')}</small></td><td>${esc(asignatura(f.asig)?.nombre || '—')}</td>
+     <td class="num">${f.nota != null ? f2(f.nota) : '—'}</td>
+     ${NOM_MOT.map(([m]) => `<td class="num"><input type="checkbox" data-nomchk="${esc(f.k)}|${m}" ${f[m] ? 'checked' : ''} aria-label="${m}"></td>`).join('')}
+     <td><input data-nomotros="${esc(f.k)}" value="${esc(f.otros || '')}" placeholder="Especifique"></td>
+     <td><button class="sm" data-nomquitar="${esc(f.k)}">Quitar</button></td></tr>`; };
+  app.innerHTML = avisoLicencia() + plSelector() + cppSub() + `<div class="cpp">
+  <div class="panel noprint">
+   <h2>Nómina de estudiantes a refuerzo pedagógico</h2>
+   <p class="sample">Formato de la ${esc(INST[instActual()].nombre)}, dirigido al Rector. ${cal ? `ZauLink busca en tus Calificaciones a los estudiantes con promedio menor a ${f2(umbral())} y los marca con «Bajo desempeño de aprendizaje».` : 'Agrega los estudiantes a mano.'} Tú agregas o quitas estudiantes y marcas los demás motivos.</p>
+   ${cal ? `<div class="row">
+    <label>Asignatura<select id="nom-asig"><option value="todas">Todas mis asignaturas</option>${D.asignaturas.map(a => `<option value="${a.id}" ${a.id === s.asig ? 'selected' : ''}>${esc(a.nombre)}</option>`).join('')}</select></label>
+    <label>Trimestre<select id="nom-tri">${[1, 2, 3].map(n => `<option value="${n}" ${n === s.tri ? 'selected' : ''}>${n}.º trimestre</option>`).join('')}</select></label>
+   </div>
+   <div><b class="lbl">Cursos</b><div class="nom-cursos">${D.cursos.map(c => `<label class="chk"><input type="checkbox" data-nomcurso="${c.id}" ${s.cursos[c.id] ? 'checked' : ''}> ${esc(c.nombre)}</label>`).join('')}</div></div>
+   <div class="acciones"><button class="pri" id="nom-buscar">Buscar estudiantes con promedio bajo ${f2(umbral())}</button></div>` : ''}
+   <details ${!cal || s.buscado ? 'open' : ''}><summary>Agregar un estudiante a mano</summary>
+    <div class="row">
+     <label>Curso<select id="nom-acurso">${D.cursos.map(c => `<option value="${c.id}" ${c.id === s.aCurso ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></label>
+     <label>Estudiante<select id="nom-aest">${ests.map(e => `<option value="${e.id}">${esc(e.nombre)}</option>`).join('')}</select></label>
+     <label>Asignatura<select id="nom-aasig">${D.asignaturas.map(a => `<option value="${a.id}">${esc(a.nombre)}</option>`).join('')}</select></label>
+    </div>
+    <button id="nom-agregar" class="sm" style="justify-self:start" ${ests.length ? '' : 'disabled'}>Agregar a la nómina</button>
+   </details>
+  </div>
+  <div class="panel noprint">
+   <h3>Estudiantes en la nómina (${s.filas.length})</h3>
+   ${s.filas.length ? `<div class="tabla-scroll"><table class="nom-tabla"><thead><tr><th>Estudiante</th><th>Asignatura</th><th>Prom.</th><th>Bajo desempeño</th><th>Socioemocional / vulnerabilidad</th><th>NEE</th><th>Otros</th><th></th></tr></thead>
+    <tbody>${s.filas.map(fila).join('')}</tbody></table></div>` : `<p class="vacio">Todavía no hay estudiantes. ${cal ? 'Usa «Buscar» o agrégalos a mano.' : 'Agrégalos a mano.'}</p>`}
+   <div class="row">
+    <label>Fecha del documento<input id="nom-fecha" type="date" value="${esc(s.fecha)}"></label>
+    <label>Título del docente<input id="nom-titulo" value="${esc(s.titulo)}" placeholder="Lic., MSc., Ing."></label>
+   </div>
+   <p class="sample" style="margin:0"><b>Docente:</b> ${esc(D.perfil.nombre ? conTitulo(s.titulo, D.perfil.nombre) : '(pon tu nombre en Mi perfil)')} · <b>Año lectivo:</b> ${esc(anioLectivo(new Date(s.fecha + 'T12:00')))}</p>
+   <div class="acciones">
+    <button class="pri" id="nom-word" ${s.filas.length ? '' : 'disabled'}>Descargar Word</button>
+    <button id="nom-imprimir" ${s.filas.length ? '' : 'disabled'}>Imprimir o guardar PDF</button>
+    <button id="nom-ver" ${s.filas.length ? '' : 'disabled'}>Vista previa</button>
+   </div>
+  </div>
   <div id="cpp-vista"></div>
   </div>`;
 }
@@ -2691,6 +2802,20 @@ document.addEventListener('click', async ev => {
   if (d.cppcurso) { U.cpp.curso = d.cppcurso; U.cpp.est = ''; U.cpp.fotos = []; vCPP(); return; }
   if (b.id === 'cpp-auto') { await cppAutollenar(); vCPP(); toast('Textos generados de nuevo'); return; }
   if (b.id === 'cpp-ver') { cppVista(false); return; }
+  if (b.id === 'nom-buscar') { b.disabled = true; b.textContent = 'Buscando…'; await nomBuscar(); vNomina(); return; }
+  if (b.id === 'nom-agregar') {
+    const s = nomEstado(), est = $('nom-aest')?.value, asig = $('nom-aasig')?.value || '';
+    if (!est) { toast('Elige el estudiante'); return; }
+    const k = nomClave(est, asig);
+    if (s.filas.some(f => f.k === k)) { toast('Ya está en la nómina con esa asignatura'); return; }
+    const e = estudiante(est); let nota = null;
+    if (modulo('calificaciones')) { try { await cargarNotas(e.curso_id); nota = promTri(e.curso_id, asig, s.tri, est)?.p ?? null; } catch {} }
+    s.filas.push({ k, est, asig, nota, bajo: nota != null && nota < umbral(), socio: false, nee: false, otros: '' }); nomOrdenar(); vNomina(); toast('Agregado: ' + e.nombre); return;
+  }
+  if (d.nomquitar) { U.nom.filas = U.nom.filas.filter(f => f.k !== d.nomquitar); vNomina(); return; }
+  if (b.id === 'nom-ver') { cppVista(false, nomWord); return; }
+  if (b.id === 'nom-imprimir') { cppVista(true, nomWord); return; }
+  if (b.id === 'nom-word') { try { await descargarB64(limpiaNombreArchivo('Nómina refuerzo pedagógico ' + nomEstado().fecha) + '.docx', await nomWord(), MIME_DOCX); } catch (e) { toast(e.message || 'No se pudo generar el Word'); } return; }
   if (b.id === 'cpp-imprimir') { cppVista(true); return; }
   if (b.id === 'cpp-word') {
     try { const e = estudiante(U.cpp.est); await descargarB64(limpiaNombreArchivo((esSucre() ? 'Informe de novedad ' : 'Reporte al tutor ') + e.nombre) + '.docx', await cppWord(), MIME_DOCX); } catch (e) { toast(e.message || 'No se pudo generar el Word'); }
@@ -2899,6 +3024,13 @@ document.addEventListener('change', async ev => {
   }
   if (id === 'gm-activo') { try { await api('/api/gmail', { accion: 'pausar', activo: el.checked }); U.correo.activo = el.checked; toast(el.checked ? 'Tus correos saldrán desde tu Gmail' : 'En pausa: los correos salen desde ZauLink'); } catch (e) { toast(errorTxt(e)); } vPerfil(); return; }
   if (id === 'pf-usarfirma') { await guardarFirma({ usar_firma: el.checked }); vPerfil(); return; }
+  if (id === 'nom-asig') { U.nom.asig = el.value; return; }
+  if (id === 'nom-tri') { U.nom.tri = Number(el.value); return; }
+  if (id === 'nom-fecha') { U.nom.fecha = el.value || iso(new Date()); vNomina(); return; }
+  if (id === 'nom-titulo') { U.nom.titulo = el.value.trim(); lsSet('titulo_nom', U.nom.titulo); vNomina(); return; }
+  if (id === 'nom-acurso') { U.nom.aCurso = el.value; vNomina(); return; }
+  if (el.dataset?.nomcurso) { U.nom.cursos[el.dataset.nomcurso] = el.checked; return; }
+  if (el.dataset?.nomchk) { const [k, m] = el.dataset.nomchk.split(/\|(?=[a-z]+$)/); const f = U.nom.filas.find(x => x.k === k); if (f) f[m] = el.checked; return; }
   if (id === 'cpp-jornada') { U.cpp.jornada = el.value; lsSet('jornada', el.value); return; }
   if (id === 'cpp-fecha') { U.cpp.fecha = el.value || iso(new Date()); return; }
   if (el.dataset.convsel) { U.convSel[el.dataset.convsel] = el.checked; vConvocatorias(); return; }
@@ -2998,6 +3130,7 @@ document.addEventListener('keydown', ev => {
   }
 });
 document.addEventListener('input', ev => {
+  if (ev.target.dataset?.nomotros && U.nom) { const f = U.nom.filas.find(x => x.k === ev.target.dataset.nomotros); if (f) f.otros = ev.target.value; return; }
   if (ev.target.id === 'peg-txt') {
     clearTimeout(U.pegT); U.pegT = setTimeout(() => {
       U.pegTxt = ev.target.value; const filas = U.pegTxt.split(/\r?\n/).map(l => l.split(/\t|;/));

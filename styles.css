@@ -378,3 +378,26 @@ label.check input[type=checkbox]{flex:none}
 @media print{#guia,#guia-ayuda{display:none!important}}
 @media (prefers-reduced-motion: reduce){.guia-luz{transition:none}}
 .guia-fondo{position:fixed;inset:0;background:rgba(11,11,11,.55)}
+/* Citación U.E. Luis Enrique Raza Bolaños */
+.esq-lerb{font:10.5pt/1.5 Calibri,Carlito,Arial,sans-serif;gap:3mm;padding:3mm 4.5mm}
+.lerb-cab{display:flex;align-items:center;gap:3mm}
+.lerb-cab img{height:14mm}
+.lerb-cab div{flex:1;display:grid;justify-items:center;text-align:center}
+.lerb-cab b{color:#c0392b;font-size:10pt}
+.lerb-cab span{color:#2f6fb3;font-weight:bold;font-size:8pt}
+.lerb-l{display:flex;justify-content:space-between}
+.esq-lerb u{display:inline-block;min-width:12mm}
+.esq-lerb u.lerb-x{min-width:6mm;text-align:center;font-weight:bold}
+.lerb-f{display:flex;align-items:flex-end;gap:3mm;flex-wrap:wrap}
+.lerb-firma u{min-width:32mm;height:9mm;vertical-align:bottom;text-align:center}
+.lerb-firma img{max-height:9mm;max-width:32mm}
+.lerb-r u{min-width:100mm}
+/* Nómina de refuerzo pedagógico */
+.nom-cursos{display:flex;flex-wrap:wrap;gap:4px 14px}
+.tabla-scroll{overflow-x:auto}
+.nom-tabla{width:100%;border-collapse:collapse;font-size:14px}
+.nom-tabla th,.nom-tabla td{border-bottom:1px solid #e3e3e3;padding:6px;text-align:left;vertical-align:middle}
+.nom-tabla th{font-size:12px}
+.nom-tabla td.num{text-align:center}
+.nom-tabla input[type=checkbox]{width:20px;height:20px}
+.nom-tabla input:not([type]){min-width:120px;padding:6px}

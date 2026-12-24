@@ -22,6 +22,7 @@ function pagina(titulo, cuerpo) {
 .esq{width:100%;max-width:560px;background:#fff;border:1px solid #000;padding:14px 18px;font:15px/1.55 Calibri,Carlito,Arial,sans-serif;display:flex;flex-direction:column;gap:10px}
 .esq p{margin:0}.esq u{text-decoration:none;border-bottom:1px solid #000;padding:0 3px}.cab{display:flex;gap:12px;align-items:center;font:bold 15px/1.25 Arial,sans-serif}.cab img{height:52px}
 .cab.sucre>div{flex:1;display:grid;justify-items:center;text-align:center;font:13px/1.25 Arial,sans-serif;color:#1f3a68}.cab.sucre b{font-size:16px}.cab.sucre i{font-weight:bold;font-size:12px}
+.lerbc>div{flex:1;display:grid;justify-items:center;text-align:center}.lerbc b{color:#c0392b;font-size:14px}.lerbc span{color:#2f6fb3;font-weight:bold;font-size:13px}
 .amzc>div{flex:1;display:grid;justify-items:center;text-align:center;font-family:'Times New Roman',serif}.amzc b{font-size:16px}.amz{font-family:Arial,sans-serif;font-size:14px}.ops{display:grid;grid-template-columns:1fr 1fr;column-gap:18px;font-size:12.5px}.ops span{display:flex;justify-content:space-between}.ops b{font-weight:normal}.firmas3{width:100%;border-collapse:collapse;font-size:11px}.firmas3 td{border:1px solid #000;height:44px;text-align:center;vertical-align:bottom}.firmas3 td img{max-height:40px;max-width:95%}.firmas3 th{border:1px solid #000;padding:3px}.firmas3 small{font-weight:normal}
 .txt{text-align:justify}.pie{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px;margin-top:14px}
 .firma{display:grid;font-size:13px;position:relative}.rub{position:absolute;left:6px;bottom:34px;height:56px;max-width:170px;object-fit:contain}.firma span{width:170px;border-bottom:1px solid #000;height:30px;margin-bottom:4px}
@@ -54,6 +55,24 @@ export default async function handler(req, res) {
     const [cur, par] = partirCurso(cu?.nombre);
     const X = k => c.motivo === k ? 'X' : '';
     const firmaOk = p?.usar_firma && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(p?.firma_img || '');
+    if (c.formato === 'bolanos') {
+      const { count } = await admin.from('convocatorias').select('id', { count: 'exact', head: true }).eq('docente_id', c.docente_id).eq('formato', 'bolanos').lte('creado', c.creado);
+      const { data: tp } = c.tipo_id ? await admin.from('tipos_comunicado').select('nombre').eq('id', c.tipo_id).maybeSingle() : { data: null };
+      const mot = [tp?.nombre || 'Convocatoria', c.asignatura].filter(Boolean).join(' · ');
+      return html(200, 'Citación · U.E. Luis Enrique Raza Bolaños', `
+<div class="top"><b>Citación a representante</b><button class="btn" onclick="print()">Imprimir o guardar PDF</button></div>
+<div class="hoja"><div class="esq">
+ <div class="cab lerbc"><img src="/formatos/bolanos-logo.png" alt=""><div><b>UNIDAD EDUCATIVA “LUIS ENRIQUE RAZA BOLAÑOS”</b><span>AÑO ESCOLAR ${esc(anioLectivo(c.emitida))}</span></div></div>
+ <p style="display:flex;justify-content:space-between"><span>Fecha: <u>${esc(fechaLarga(c.emitida))}</u></span><span>Nº <b>${String(count || 1).padStart(3, '0')}</b></span></p>
+ <p>Estudiante: <u>${esc(e.nombre)}</u></p>
+ <p>Año/Curso: <u>${esc(cur)}</u> Paralelo: <u>${esc(par || '—')}</u></p>
+ <p>Fecha a presentarse al DECE: <u>${esc(diaReunion(c.fecha_reunion))}</u> Hora: <u>${esc(c.hora_reunion || '')}</u></p>
+ <p>Motivo: <u>${esc(mot)}</u></p>
+ <p style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">Reporta: <u>${esc(p?.nombre || '')}</u> <span>Firma: <u style="display:inline-block;min-width:150px;height:44px;text-align:center;vertical-align:bottom">${firmaOk ? `<img src="${p.firma_img}" alt="" style="max-height:44px;max-width:150px">` : ''}</u></span></p>
+ <p>Recibido por: <u style="display:inline-block;min-width:240px">&nbsp;</u></p>
+</div></div>
+<p class="nota">Enlace personal y temporal${c.vence ? `, válido hasta el ${esc(fechaLarga(c.vence))}` : ''}. Enviado mediante ZauLink.</p>`);
+    }
     if (c.formato === 'amazonas') {
       const { count } = await admin.from('convocatorias').select('id', { count: 'exact', head: true }).eq('docente_id', c.docente_id).eq('formato', 'amazonas').lte('creado', c.creado);
       const { data: tp } = c.tipo_id ? await admin.from('tipos_comunicado').select('clave').eq('id', c.tipo_id).maybeSingle() : { data: null };
