@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 64;
+const VERSION = 65;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -300,7 +300,99 @@ function render() {
   const tabs = esAdmin() ? [...TABS, ['admin', 'Docentes']] : TABS;
   $('nav').innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}" aria-current="${U.tab === k}">${l}${k === 'notas' && !modulo('calificaciones') ? ' ' + CANDADO : ''}${k === 'atencion' && citasPorMarcar().length ? ` <span class="badge">${citasPorMarcar().length}</span>` : ''}</button>`).join('') + '<button id="salir">Salir</button>';
   ({ panel: vPanel, notas: vNotas, informe: vInforme, reporte: vReporte, resumen: vResumen, atencion: vAtencion, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin }[U.tab] || vPanel)();
+  programarGuia();
 }
+
+// ---------- GUÍAS DE USO (aparecen la primera vez en cada pestaña; «?» las repite) ----------
+const q1 = s => document.querySelector(s);
+const GUIAS = {
+  panel: { titulo: 'Comunicados', pasos: [
+    { sel: () => q1('.pick .cursos'), t: 'Elige el curso', d: 'Toca el curso o paralelo con el que vas a trabajar.' },
+    { sel: () => q1('#p-est'), t: 'Elige al estudiante', d: 'Al elegirlo, debajo ves los datos del representante: su correo y su WhatsApp.' },
+    { sel: () => q1('#p-asig'), t: 'Tu asignatura', d: 'Elige la asignatura: se incluye en el mensaje que recibe el representante.' },
+    { sel: () => q1('.acts > *'), t: 'Elige el comunicado', d: 'Cada tarjeta es un tipo de comunicado. Si pide fecha y hora (las convocatorias), llénalas: así la cita queda en «Atención a padres».' },
+    { sel: () => q1('[data-send]'), t: 'Envía', d: '«Enviar correo» se lo manda al representante. Luego puedes tocar «WhatsApp» para enviar el mismo mensaje. Todo queda guardado en el Resumen.' },
+  ] },
+  notas: { titulo: 'Calificaciones', pasos: [
+    { sel: () => q1('.notas .side .cursos'), t: 'Curso, asignatura y trimestre', d: 'Elige el curso, la asignatura y el trimestre. La nota del trimestre es 70 % formativa y 30 % sumativa, como pide el instructivo 2026.' },
+    { sel: () => q1('#f-act'), t: 'Agrega un insumo', d: 'Elige la sección (primer parcial, segundo parcial o sumativas del período), escribe el nombre y toca «Agregar columna».' },
+    { sel: () => q1('.cuadro') || q1('.notas .vacio'), t: 'Escribe las notas', d: 'Escribe cada nota y pasa a la siguiente con Enter. Se guarda sola y los promedios se calculan truncados, sin redondeo.' },
+    { sel: () => q1('[data-addref]') || q1('.tnotas .grp'), t: 'Refuerzo y mejoras', d: '«+ Refuerzo pedagógico» agrega la columna de refuerzo del parcial (hasta 7,00). El botón + junto a la nota del examen registra la mejora.' },
+    { sel: () => q1('[data-pegar]'), t: '¿Tus notas están en Excel?', d: 'Pega aquí la nota trimestral desde tu Excel: ZauLink reconoce a cada estudiante por su nombre.' },
+    { sel: () => q1('[data-siee="tri"]'), t: 'Súbelas al SIEE', d: 'Copia las notas del trimestre y pégalas en el SIEE con el botón «ZauLink SIEE» de tu navegador: guarda y acepta por ti.' },
+    { sel: () => q1('[data-ntri="A"]'), t: 'Año y supletorio', d: 'Aquí ves el promedio final de cada estudiante y registras el supletorio.' },
+  ] },
+  atencion: { titulo: 'Atención a padres', pasos: [
+    { sel: () => q1('#app .panel h2'), t: 'Tus citas con representantes', d: 'Cada convocatoria con fecha y hora que envías desde Comunicados crea una cita aquí, sola.' },
+    { sel: () => q1('.cita .acciones button') || q1('.cita') || q1('#app .panel:last-child'), t: 'Marca la asistencia', d: '«✓ Asistió» te deja anotar los acuerdos. «✗ No asistió» la marca. «Reprogramar» te lleva a enviar una nueva convocatoria.' },
+    { sel: () => q1('.alerta-roja') || q1('#app .panel .sample'), t: '2 inasistencias seguidas', d: 'El estudiante se marca en rojo y corresponde el informe individualizado. Si el representante asiste, el conteo vuelve a cero.' },
+    { sel: () => q1('[data-atnuevo="1"]'), t: 'Atención sin convocatoria', d: 'Si el representante llega por su cuenta, regístralo aquí para que todo quede en un solo registro.' },
+    { sel: () => q1('[data-atdoc="registro"]'), t: 'Registro en PDF', d: 'Descarga tu registro de atención a representantes, listo para imprimir.' },
+  ] },
+  cursos: { titulo: 'Cursos y estudiantes', pasos: [
+    { sel: () => q1('#f-curso'), t: 'Crea tus cursos', d: 'Escribe el curso o paralelo (por ejemplo, «1ro Electrónica A») y toca Agregar.' },
+    { sel: () => q1('#f-asig'), t: 'Tus asignaturas', d: 'Agrega las asignaturas que dictas. Aparecen al enviar comunicados y en Calificaciones.' },
+    { sel: () => q1('#f-est'), t: 'Agrega estudiantes', d: 'Uno por uno: nombre, representante, correo y WhatsApp.' },
+    { sel: () => q1('#c-archivo'), t: 'O sube tu nómina en Excel', d: 'ZauLink reconoce las columnas aunque estén en otro orden y no duplica a los que ya están.' },
+  ] },
+  plantillas: { titulo: 'Plantillas', solo: () => !U.plTab || U.plTab === 'tipos', pasos: [
+    { sel: () => q1('.side [data-ted]'), t: 'Tus tipos de comunicado', d: 'Toca uno para ver y editar su mensaje.' },
+    { sel: () => q1('#t-cuerpo'), t: 'Edita el mensaje', d: 'Cambia el texto como quieras. Los datos entre llaves, como {estudiante}, se llenan solos al enviar.' },
+    { sel: () => q1('.vars'), t: 'Inserta datos', d: 'Toca un dato para colocarlo donde está el cursor.' },
+    { sel: () => q1('#t-nuevo'), t: 'Crea tus propias plantillas', d: 'Crea nuevos tipos de comunicado: 5 en el plan Básico y sin límite en el Pro.' },
+  ] },
+};
+const guiasVistas = () => new Set([...(Array.isArray(D.perfil?.guias) ? D.perfil.guias : []), ...(() => { try { return JSON.parse(localStorage.getItem('zl-guias') || '[]'); } catch { return []; } })()]);
+async function marcarGuia(tab) {
+  const v = guiasVistas(); if (v.has(tab)) return; v.add(tab); const arr = [...v];
+  try { localStorage.setItem('zl-guias', JSON.stringify(arr)); } catch {}
+  if (D.perfil && 'guias' in D.perfil) { D.perfil.guias = arr; try { await q(sb.from('perfiles').update({ guias: arr }).eq('id', D.perfil.id)); } catch {} }
+}
+function programarGuia() {
+  const g = GUIAS[U.tab], ayuda = $('guia-ayuda');
+  const hay = g && (!g.solo || g.solo());
+  if (ayuda) ayuda.hidden = !hay;
+  if (!hay || U.guia || guiasVistas().has(U.tab)) return;
+  if (U.tab === 'panel' && !D.cursos.length) return;
+  clearTimeout(U.guiaT); U.guiaT = setTimeout(() => { if (!U.guia && GUIAS[U.tab] === g) iniciarGuia(U.tab); }, 600);
+}
+function iniciarGuia(tab) {
+  const g = GUIAS[tab]; if (!g) return;
+  const pasos = g.pasos.filter(p => p.sel());
+  if (!pasos.length) return;
+  U.guia = { tab, pasos, i: 0 }; pintarGuia();
+}
+function cerrarGuia() { const tab = U.guia?.tab; U.guia = null; $('guia')?.remove(); window.removeEventListener('resize', pintarGuia); if (tab) marcarGuia(tab); }
+function pintarGuia() {
+  const G = U.guia; if (!G) return;
+  const paso = G.pasos[G.i], el = paso.sel();
+  if (!el) { if (G.i < G.pasos.length - 1) { G.i++; return pintarGuia(); } return cerrarGuia(); }
+  el.scrollIntoView({ block: 'center', behavior: 'instant' });
+  const r = el.getBoundingClientRect(), pad = 8, movil = innerWidth < 640;
+  let caja = $('guia');
+  if (!caja) { caja = document.createElement('div'); caja.id = 'guia'; document.body.appendChild(caja); window.addEventListener('resize', pintarGuia); }
+  const hx = Math.max(4, r.left - pad), hy = Math.max(4, r.top - pad), hw = Math.min(innerWidth - 8, r.width + pad * 2), hh = Math.min(innerHeight - 8, r.height + pad * 2);
+  const abajo = hy + hh + 230 < innerHeight;
+  const posNube = movil ? 'left:12px;right:12px;bottom:12px' : `left:${Math.min(Math.max(12, hx), innerWidth - 392)}px;${abajo ? `top:${hy + hh + 14}px` : `bottom:${innerHeight - hy + 14}px`}`;
+  caja.innerHTML = `<div class="guia-luz" style="left:${hx}px;top:${hy}px;width:${hw}px;height:${hh}px"></div>
+   <div class="guia-nube${movil ? ' movil' : abajo ? ' abajo' : ' arriba'}" role="dialog" aria-modal="true" aria-labelledby="guia-t" style="${posNube}">
+    <small>${esc(GUIAS[G.tab].titulo)} · ${G.i + 1} de ${G.pasos.length}</small>
+    <b id="guia-t">${esc(paso.t)}</b>
+    <p>${esc(paso.d)}</p>
+    <div class="guia-bot"><button data-guia="saltar">Saltar guía</button><span></span>${G.i ? '<button data-guia="atras">Anterior</button>' : ''}<button class="pri" data-guia="sig">${G.i < G.pasos.length - 1 ? 'Siguiente' : 'Entendido'}</button></div>
+   </div>`;
+  caja.querySelector('[data-guia="sig"]').focus({ preventScroll: true });
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-guia], #guia-ayuda'); if (!b) return;
+  ev.stopPropagation(); ev.preventDefault();
+  if (b.id === 'guia-ayuda') { if (U.guia) cerrarGuia(); iniciarGuia(U.tab); return; }
+  const a = b.dataset.guia, G = U.guia; if (!G) return;
+  if (a === 'saltar') cerrarGuia();
+  else if (a === 'atras') { G.i = Math.max(0, G.i - 1); pintarGuia(); }
+  else if (G.i < G.pasos.length - 1) { G.i++; pintarGuia(); } else cerrarGuia();
+}, true);
+document.addEventListener('keydown', ev => { if (U.guia && ev.key === 'Escape') { ev.preventDefault(); cerrarGuia(); } }, true);
 const avisoLicencia = () => licenciaOk() ? '' : `<div class="aviso mal"><span><b>Tu licencia no está activa${D.perfil.licencia_hasta ? ' (venció el ' + esc(fechaCorta(D.perfil.licencia_hasta)) + ')' : ''}.</b> Puedes ver tus datos, pero no enviar ni modificar. Comunícate con tu proveedor de ZauLink para renovarla.</span></div>`;
 
 // ---------- ATENCIÓN A PADRES (citas con representantes) ----------

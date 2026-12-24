@@ -363,3 +363,17 @@ label.check input[type=checkbox]{flex:none}
 .reg-at th{background:#f1f1f1}
 @media print{#at-obs{border:0;resize:none;padding:0}#at-obs:placeholder-shown{display:none}}
 .alerta-roja,.citas-hoy{margin:14px 0}
+/* Guías de uso */
+#guia{position:fixed;inset:0;z-index:9000}
+.guia-luz{position:fixed;border-radius:14px;box-shadow:0 0 0 9999px rgba(11,11,11,.55);outline:3px solid #12b76a;transition:all .25s ease;pointer-events:none}
+.guia-nube{position:fixed;width:380px;max-width:calc(100vw - 24px);background:#fff;color:#0b0b0b;border-radius:16px;padding:16px 18px;box-shadow:0 18px 50px rgba(0,0,0,.3);display:grid;gap:6px;font-size:15px;line-height:1.45}
+.guia-nube.movil{width:auto}
+.guia-nube small{color:#067647;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+.guia-nube b{font-size:18px}
+.guia-nube p{margin:0;color:#333}
+.guia-bot{display:flex;gap:8px;align-items:center;margin-top:6px}
+.guia-bot span{flex:1}
+.guia-bot button{min-height:40px;padding:0 14px}
+#guia-ayuda{position:fixed;right:18px;bottom:18px;z-index:800;width:48px;height:48px;border-radius:50%;background:#0b0b0b;color:#b8f5d0;font-size:22px;font-weight:800;border:0;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer}
+@media print{#guia,#guia-ayuda{display:none!important}}
+@media (prefers-reduced-motion: reduce){.guia-luz{transition:none}}
