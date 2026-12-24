@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 67;
+const VERSION = 68;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -1694,6 +1694,7 @@ function vConvocatorias() {
     : `<div class="panel noprint">
       <h2>Convocatorias por imprimir</h2>
       <p class="sample">Cada convocatoria que envías desde <b>Comunicados</b> (por correo o WhatsApp) se agrega aquí sola, con sus datos. Se imprimen 4 por hoja A4 horizontal, listas para recortar.</p>
+      ${instActual() === 'bolanos' ? `<label style="max-width:260px">Jornada que se marca en las citaciones<select id="conv-jornada">${['MATUTINA', 'VESPERTINA'].map(j => `<option ${/^m/i.test(lsGet('jornada', 'VESPERTINA')) === (j === 'MATUTINA') ? 'selected' : ''}>${j}</option>`).join('')}</select></label>` : ''}
       ${pend.length ? `<ul class="conv-lista">${pend.map(c => fila(c)).join('')}</ul>
        <div class="acciones"><button class="pri" id="conv-imprimir" ${sel.length ? '' : 'disabled'}>Imprimir ${sel.length} convocatoria${sel.length === 1 ? '' : 's'} (${Math.ceil(sel.length / 4) || 0} hoja${Math.ceil(sel.length / 4) === 1 ? '' : 's'})</button></div>
        ${U.convPreguntar ? `<div class="conv-ok"><b>¿Se imprimieron bien?</b> <button class="sm pri" id="conv-marcar">Sí, quitarlas de la lista</button> <button class="sm" id="conv-nomarcar">No, dejarlas</button></div>` : ''}`
@@ -3024,6 +3025,7 @@ document.addEventListener('change', async ev => {
   }
   if (id === 'gm-activo') { try { await api('/api/gmail', { accion: 'pausar', activo: el.checked }); U.correo.activo = el.checked; toast(el.checked ? 'Tus correos saldrán desde tu Gmail' : 'En pausa: los correos salen desde ZauLink'); } catch (e) { toast(errorTxt(e)); } vPerfil(); return; }
   if (id === 'pf-usarfirma') { await guardarFirma({ usar_firma: el.checked }); vPerfil(); return; }
+  if (id === 'conv-jornada') { lsSet('jornada', el.value); if (U.cpp) U.cpp.jornada = el.value; vConvocatorias(); toast('Jornada: ' + el.value.toLowerCase()); return; }
   if (id === 'nom-asig') { U.nom.asig = el.value; return; }
   if (id === 'nom-tri') { U.nom.tri = Number(el.value); return; }
   if (id === 'nom-fecha') { U.nom.fecha = el.value || iso(new Date()); vNomina(); return; }
