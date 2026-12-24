@@ -1,6 +1,6 @@
 // Página pública de una citación (zaulink.com/c/CODIGO). Solo funciona con el código secreto
 // del enlace y hasta su fecha de vencimiento. No muestra nada más del docente ni del curso.
-import { adminClient, responder } from './_lib.js';
+import { adminClient, responder, leerCuerpo } from './_lib.js';
 
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -10,6 +10,22 @@ const fechaLarga = s => { const [y, m, d] = partes(s); return `${d} de ${MESES[m
 const diaReunion = s => { if (!s) return ''; const [y, m, d] = partes(s); return `${DIAS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} de ${MESES[m - 1]}`; };
 const partirCurso = n => { const m = String(n || '').trim().match(/^(.*?)[\s\-"“]+"?([A-Za-z]{1,2})"?”?$/); return m && m[1] ? [m[1].trim(), m[2].toUpperCase()] : [String(n || ''), '']; };
 const anioLectivo = s => { const [y, m] = partes(s); return m >= 9 ? `${y}-${y + 1}` : `${y - 1}-${y}`; };
+const fechaHoraEc = s => { const d = new Date(new Date(s).getTime() - 5 * 3600e3); return `${d.getUTCDate()} de ${MESES[d.getUTCMonth()]} de ${d.getUTCFullYear()} a las ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
+const CANAL = { whatsapp: 'WhatsApp', correo: 'correo electrónico' };
+// Recuadro para que el representante confirme que recibió la convocatoria
+function bloqueRecibido(c, t) {
+  if (!('recibido_en' in c)) return '';
+  if (c.recibido_en) return `<div class="rec"><div><p class="ok">✓ Recepción confirmada</p><p>Usted confirmó que recibió esta convocatoria el ${esc(fechaHoraEc(c.recibido_en))}. Gracias.</p></div></div>`;
+  return `<div class="rec" id="rec"><div><p>Por favor, confirme al docente que recibió esta convocatoria.</p>
+  <button class="btnok" id="btnok" type="button">Confirmo que recibí esta convocatoria</button>
+  <p style="font-size:12.5px;color:#555">Solo se registra la fecha y la hora de su confirmación.</p></div></div>
+<script>document.getElementById('btnok').onclick=async function(){var b=this;b.disabled=true;b.textContent='Registrando…';
+var canal=/[?&]v=correo(&|$)/.test(location.search)?'correo':'whatsapp';
+try{var r=await fetch('/api/citacion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:${JSON.stringify(t)},canal:canal})});var j=await r.json();
+if(!r.ok)throw new Error(j.error||'No se pudo registrar');document.getElementById('rec').innerHTML='<div><p class="ok">✓ Recepción confirmada</p><p>Gracias. El docente ya puede ver que usted recibió la convocatoria ('+j.fecha+').</p></div>';}
+catch(e){b.disabled=false;b.textContent='Confirmo que recibí esta convocatoria';alert(e.message||'No se pudo registrar. Intente de nuevo.');}};</script>`;
+}
+const esRobot = ua => /bot|crawler|spider|preview|facebookexternalhit|whatsapp|telegram|slack|discord|skype|curl|wget|python|headless/i.test(String(ua || ''));
 const hoyEc = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
 
 function pagina(titulo, cuerpo) {
@@ -28,7 +44,10 @@ function pagina(titulo, cuerpo) {
 .firma{display:grid;font-size:13px;position:relative}.rub{position:absolute;left:6px;bottom:34px;height:56px;max-width:170px;object-fit:contain}.firma span{width:170px;border-bottom:1px solid #000;height:30px;margin-bottom:4px}
 table{border-collapse:collapse;font-size:11px}td{border:1px solid #000;padding:3px 8px;height:22px}td.x{width:22px;text-align:center;font-weight:bold}
 .nota{max-width:560px;margin:0 auto;padding:0 12px 24px;color:#555;font-size:13px;text-align:center}
-@media print{@page{size:A5 landscape;margin:8mm}body{background:#fff}.top,.nota{display:none}.hoja{padding:0}.esq{max-width:none;font-size:12.5px}}
+.rec{max-width:560px;margin:0 auto 14px;padding:0 12px}.rec>div{background:#fff;border:2px solid #1e8e4f;border-radius:14px;padding:16px;text-align:center;display:grid;gap:10px}
+.rec p{margin:0;font-size:15px}.rec .ok{color:#1e6b3b;font-weight:700;font-size:17px}.btnok{border:0;background:#1e8e4f;color:#fff;font-weight:700;font-size:18px;padding:16px 18px;border-radius:12px;cursor:pointer;width:100%}
+.btnok[disabled]{opacity:.6}
+@media print{@page{size:A5 landscape;margin:8mm}body{background:#fff}.top,.nota,.rec{display:none}.hoja{padding:0}.esq{max-width:none;font-size:12.5px}}
 </style></head><body>${cuerpo}</body></html>`;
 }
 
@@ -36,8 +55,25 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  if (req.method === 'POST') {
+    try {
+      const b = await leerCuerpo(req);
+      const tk = String(b.t || '').trim(), canal = b.canal === 'correo' ? 'correo' : 'whatsapp';
+      if (!/^[A-Za-z0-9]{16,40}$/.test(tk)) return responder(res, 400, { error: 'Enlace no válido' });
+      const admin = adminClient();
+      const { data: c } = await admin.from('convocatorias').select('id,vence,recibido_en').eq('token', tk).maybeSingle();
+      if (!c) return responder(res, 404, { error: 'El enlace no es válido o fue anulado.' });
+      if (c.vence && c.vence < hoyEc()) return responder(res, 410, { error: 'El enlace ya venció.' });
+      if (c.recibido_en) return responder(res, 200, { ok: true, fecha: fechaHoraEc(c.recibido_en) });
+      const ahora = new Date().toISOString();
+      const { error } = await admin.from('convocatorias').update({ recibido_en: ahora, recibido_canal: canal }).eq('id', c.id).is('recibido_en', null);
+      if (error) { console.error(error); return responder(res, 500, { error: 'No se pudo registrar. Intente más tarde.' }); }
+      return responder(res, 200, { ok: true, fecha: fechaHoraEc(ahora) });
+    } catch (err) { console.error(err); return responder(res, 500, { error: 'No se pudo registrar. Intente más tarde.' }); }
+  }
   const t = String(req.query?.t || '').trim();
-  const html = (code, titulo, cuerpo) => { res.statusCode = code; res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(pagina(titulo, cuerpo)); };
+  let extra = '';
+  const html = (code, titulo, cuerpo) => { if (code === 200 && extra) cuerpo = cuerpo.replace('<div class="hoja">', extra + '<div class="hoja">'); res.statusCode = code; res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(pagina(titulo, cuerpo)); };
   const noValido = txt => html(404, 'Enlace no disponible', `<div class="msg"><h2>Enlace no disponible</h2><p>${txt}</p><p>Si necesita la citación, comuníquese con el docente o la institución.</p></div>`);
   if (!/^[A-Za-z0-9]{16,40}$/.test(t)) return noValido('El enlace no es válido.');
   try {
@@ -45,6 +81,10 @@ export default async function handler(req, res) {
     const { data: c } = await admin.from('convocatorias').select('*').eq('token', t).maybeSingle();
     if (!c) return noValido('El enlace no es válido o fue anulado.');
     if (c.vence && c.vence < hoyEc()) return noValido('El enlace ya venció.');
+    extra = bloqueRecibido(c, t);
+    if ('abierto_en' in c && !c.abierto_en && !esRobot(req.headers?.['user-agent'])) {
+      try { await admin.from('convocatorias').update({ abierto_en: new Date().toISOString() }).eq('id', c.id).is('abierto_en', null); } catch {}
+    }
     const [{ data: e }, { data: p }] = await Promise.all([
       admin.from('estudiantes').select('nombre,curso_id,representante').eq('id', c.estudiante_id).maybeSingle(),
       admin.from('perfiles').select('nombre,firma_img,usar_firma,jornada').eq('id', c.docente_id).maybeSingle()

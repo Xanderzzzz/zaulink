@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 71;
+const VERSION = 72;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -442,6 +442,7 @@ function filaCita(c, conAcciones = true) {
   return `<div class="cita ${c.estado}${rojo ? ' roja' : ''}">
    <div class="cita-q"><b>${esc(c.hora || '—')}</b><span>${esc(fechaCorta(c.fecha))}</span></div>
    <div class="cita-d"><b>${esc(e.nombre)}</b> · ${esc(curso(e.curso_id)?.nombre || '')}<br><small>Representante: ${esc(e.representante || 'sin registrar')} · ${esc(c.motivo || 'Atención')}${c.asignatura ? ' · ' + esc(c.asignatura) : ''}</small>
+    ${c.origen === 'convocatoria' && recepcionHTML(convDeCita(c)) ? `<br>${recepcionHTML(convDeCita(c))}` : ''}
     ${c.acuerdos ? `<br><small><b>Acuerdos:</b> ${esc(c.acuerdos)}</small>` : ''}
     ${U.citaAc === c.id ? `<div class="grid1" style="margin-top:8px"><label>Acuerdos u observaciones (opcional)<textarea id="cita-acuerdos" rows="3" placeholder="Ej.: Se comprometió a revisar las tareas cada día.">${esc(c.acuerdos || '')}</textarea></label><div class="row"><button class="pri sm" data-citaok="${c.id}">Guardar: asistió</button><button class="sm" data-citacancel="1">Cancelar</button></div></div>` : ''}</div>
    <div class="acciones">${c.estado === 'pendiente' && conAcciones && U.citaAc !== c.id ? `<button class="sm pri" data-cita="${c.id}|asistio">✓ Asistió</button><button class="sm" data-cita="${c.id}|no_asistio">✗ No asistió</button>${c.origen === 'convocatoria' ? `<button class="sm" data-reprog="${c.id}">Reprogramar</button>` : ''}`
@@ -549,15 +550,15 @@ function vAtencionDoc() {
     cuerpo = `<h1>Registro de atención a representantes</h1>
      <p>Docente: <b>${esc(p.nombre || '')}</b>${f.curso ? ` · Curso: <b>${esc(curso(f.curso)?.nombre || '')}</b>` : ''} · Emitido el ${esc(fechaLarga())}</p>
      <table class="reg-at"><thead><tr><th>Fecha</th><th>Estudiante</th><th>Representante</th><th>Motivo</th><th>Asistencia</th><th>Acuerdos u observaciones</th></tr></thead><tbody>
-     ${lista.map(c => { const e = estudiante(c.estudiante_id); return `<tr><td>${esc(fechaCorta(c.fecha))}${c.hora ? '<br>' + esc(c.hora) : ''}</td><td>${esc(e.nombre)}<br><small>${esc(curso(e.curso_id)?.nombre || '')}</small></td><td>${esc(e.representante || '')}</td><td>${esc(c.motivo || '')}${c.origen === 'manual' ? '<br><small>(sin convocatoria)</small>' : ''}</td><td>${ESTADO_CITA[c.estado]}</td><td>${esc(c.acuerdos || '')}</td></tr>`; }).join('') || '<tr><td colspan="6">Sin registros.</td></tr>'}
+     ${lista.map(c => { const e = estudiante(c.estudiante_id); return `<tr><td>${esc(fechaCorta(c.fecha))}${c.hora ? '<br>' + esc(c.hora) : ''}</td><td>${esc(e.nombre)}<br><small>${esc(curso(e.curso_id)?.nombre || '')}</small></td><td>${esc(e.representante || '')}</td><td>${esc(c.motivo || '')}${c.origen === 'manual' ? '<br><small>(sin convocatoria)</small>' : recepcionTxt(convDeCita(c)) ? `<br><small>${esc(recepcionTxt(convDeCita(c)))}</small>` : ''}</td><td>${ESTADO_CITA[c.estado]}</td><td>${esc(c.acuerdos || '')}</td></tr>`; }).join('') || '<tr><td colspan="6">Sin registros.</td></tr>'}
      </tbody></table>`;
   } else {
     const e = estudiante(estId), run = faltasSeguidas(estId), todas = D.citas.filter(c => c.estudiante_id === estId).sort(ordenCita);
     cuerpo = `<h1>Informe individualizado por inasistencia del representante</h1>
      <p>Estudiante: <b>${esc(e?.nombre || '')}</b> · Curso: <b>${esc(curso(e?.curso_id)?.nombre || '')}</b><br>Representante: <b>${esc(e?.representante || '')}</b> · Docente: <b>${esc(p.nombre || '')}</b><br>Fecha: ${esc(fechaLarga())}</p>
-     <p>Se informa que el/la representante legal del estudiante no asistió a ${run.length} convocatorias seguidas realizadas por el/la docente, a pesar de haber sido notificado/a por los canales institucionales (correo electrónico o WhatsApp), conforme al Art. 13, lit. c de la LOEI, que establece el deber de los representantes de «atender los llamados y requerimientos de los profesores y autoridades de los planteles».</p>
-     <table class="reg-at"><thead><tr><th>Fecha y hora de la convocatoria</th><th>Motivo</th><th>Asistencia</th></tr></thead><tbody>
-     ${todas.map(c => `<tr><td>${esc(fechaCita(c))}</td><td>${esc(c.motivo || '')}${c.asignatura ? ' · ' + esc(c.asignatura) : ''}</td><td>${ESTADO_CITA[c.estado]}</td></tr>`).join('')}
+     <p>Se informa que el/la representante legal del estudiante no asistió a ${run.length} convocatorias seguidas realizadas por el/la docente, a pesar de haber sido notificado/a por los canales institucionales (correo electrónico o WhatsApp)${(() => { const n = run.filter(c => convDeCita(c)?.recibido_en).length; return n ? `, y de haber confirmado la recepción de ${n === run.length && n > 1 ? 'todas ellas' : n === 1 && run.length === 1 ? 'la convocatoria' : n + ' de ellas'} mediante el enlace enviado` : ''; })()}, conforme al Art. 13, lit. c de la LOEI, que establece el deber de los representantes de «atender los llamados y requerimientos de los profesores y autoridades de los planteles».</p>
+     <table class="reg-at"><thead><tr><th>Fecha y hora de la convocatoria</th><th>Motivo</th><th>Recepción de la convocatoria</th><th>Asistencia</th></tr></thead><tbody>
+     ${todas.map(c => `<tr><td>${esc(fechaCita(c))}</td><td>${esc(c.motivo || '')}${c.asignatura ? ' · ' + esc(c.asignatura) : ''}</td><td>${esc(recepcionTxt(convDeCita(c)).replace(/^✓ /, '') || '—')}</td><td>${ESTADO_CITA[c.estado]}</td></tr>`).join('')}
      </tbody></table>
      <p><b>Acciones sugeridas:</b> comunicar el caso al docente tutor y al Departamento de Consejería Estudiantil (DECE) para el seguimiento correspondiente, y registrar una nueva convocatoria con la intervención de la autoridad institucional.</p>
      <textarea id="at-obs" rows="4" placeholder="Observaciones adicionales (se imprimen si las escribes)"></textarea>`;
@@ -589,7 +590,7 @@ function mensaje(t) {
   const e = alumno(), v = valores(t), asunto = llenar(t.asunto, v), cuerpo = llenar(t.cuerpo, v);
   const correo = correoOk(e?.correo) ? e.correo.trim() : '', tel = telefono(e?.telefono);
   let waTxt = cuerpo;
-  if (usaEnlaceConv(t, e)) { const tk = tokenConv(t, e); waTxt += `\n\n📄 Descargue la citación aquí: ${enlaceConv(tk)}\n(Enlace válido hasta el ${fechaInput(tk.vence).replace(/^\S+ /, '')})`; }
+  if (usaEnlaceConv(t, e)) { const tk = tokenConv(t, e); waTxt += `\n\n📄 Vea la citación y confirme que la recibió aquí: ${enlaceConv(tk)}\n(Enlace válido hasta el ${fechaInput(tk.vence).replace(/^\S+ /, '')})`; }
   return { asunto, cuerpo, correo, tel, h: hash((e?.id || '') + t.id + asunto + cuerpo),
     wa: tel ? `https://wa.me/${tel}?text=${encodeURIComponent(waTxt)}` : '', waTxt };
 }
@@ -677,7 +678,7 @@ async function enviarCorreo(t) {
   if (U.enviados[M.h]) { toast('Este mismo comunicado ya se envió.'); return; }
   U.enviando = t.id; vPanel();
   try {
-    const r = await api('/api/enviar', { estudiante_id: e.id, tipo_id: t.id, asunto: M.asunto, cuerpo: M.cuerpo });
+    const r = await api('/api/enviar', { estudiante_id: e.id, tipo_id: t.id, asunto: M.asunto, cuerpo: M.cuerpo, conv_token: usaEnlaceConv(t, e) ? tokenConv(t, e).token : undefined });
     U.enviados[M.h] = 1;
     if (!r.repetido) D.coms.unshift({ id: r.id || 'tmp' + Date.now(), estudiante_id: e.id, curso_id: e.curso_id, tipo_id: t.id, tipo_nombre: t.nombre, canal: 'correo', destino: r.destino, creado: new Date().toISOString() });
     if (!r.repetido) { await agregarConv(t, e, true); await agregarCita(t, e); }
@@ -1602,11 +1603,22 @@ function tokenConv(t, e) {
 }
 const usaEnlaceConv = (t, e) => { const x = exDe(t.id); return !!(e && verCPP() && !D.convErr && esConvocatoria(t) && x.fecha_reunion && x.hora_reunion); };
 const enlaceConv = tk => `${location.origin}/c/${tk.token}`;
+// Confirmación de recepción del representante (SQL 18): la escribe solo el servidor
+const fechaHoraCorta = s => { const d = new Date(s); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const CANAL_REC = { whatsapp: 'WhatsApp', correo: 'correo' };
+const convDeCita = c => (D.convs || []).find(v => v.estudiante_id === c.estudiante_id && v.fecha_reunion === c.fecha && v.hora_reunion === c.hora);
+function recepcionTxt(v) {
+  if (!v || !('recibido_en' in v) || !v.token && !v.recibido_en) return '';
+  if (v.recibido_en) return `✓ Recibido por el representante el ${fechaHoraCorta(v.recibido_en)} (${CANAL_REC[v.recibido_canal] || v.recibido_canal || 'enlace'})`;
+  return 'Enviado · el representante aún no confirma la recepción' + (v.abierto_en ? ` (abrió el enlace el ${fechaHoraCorta(v.abierto_en)})` : '');
+}
+const recepcionHTML = v => { const t = recepcionTxt(v); return t ? `<span class="recep ${v.recibido_en ? 'si' : ''}">${esc(t)}</span>` : ''; };
 const convSinTabla = e => /convocatorias|schema cache|does not exist/i.test(String(e?.message || e));
 async function cargarConvs() {
   if (!verCPP()) { D.convs = []; return; }
   try {
-    const desde = new Date(Date.now() - 60 * 864e5).toISOString();
+    const h = new Date(), ini = new Date(h.getMonth() >= 8 ? h.getFullYear() : h.getFullYear() - 1, 8, 1); // todo el año lectivo (desde septiembre)
+    const desde = new Date(Math.min(ini.getTime(), Date.now() - 60 * 864e5)).toISOString();
     D.convs = await todo(() => sb.from('convocatorias').select('*').or(`impresa.eq.false,creado.gte.${desde}`).order('creado'));
     D.convErr = false;
   } catch (e) { D.convs = []; D.convErr = convSinTabla(e); }
@@ -1707,6 +1719,7 @@ function vConvocatorias() {
   const fila = (c, impresa) => { const e = estudiante(c.estudiante_id);
     return `<li><label class="chk">${impresa ? '' : `<input type="checkbox" data-convsel="${c.id}" ${U.convSel[c.id] ? 'checked' : ''}>`}
       <span><b>${esc(e?.nombre || '(estudiante eliminado)')}</b> · ${esc(curso(e?.curso_id)?.nombre || '')}<br><small>${esc(tipo(c.tipo_id)?.nombre || 'Convocatoria')} · ${esc(diaReunion(c.fecha_reunion))}, ${esc(c.hora_reunion)}${c.asignatura ? ' · ' + esc(c.asignatura) : ''}${c.token ? (c.vence && c.vence < iso(new Date()) ? ' · enlace vencido' : ` · enlace hasta el ${esc(fechaCorta(c.vence))}`) : ''}</small></span></label>
+      ${recepcionHTML(c) ? `<br>${recepcionHTML(c)}` : ''}
       <span class="conv-btns">${c.token && (!c.vence || c.vence >= iso(new Date())) ? `<button class="sm" data-convanular="${c.id}" title="El enlace de WhatsApp vence el ${esc(fechaCorta(c.vence))}">Anular enlace</button>` : ''}
       ${impresa ? `<button class="sm" data-convotra="${c.id}">Imprimir otra vez</button>` : `<button class="sm" data-convdel="${c.id}">Quitar</button>`}</span></li>`; };
   const cuerpo = D.convErr

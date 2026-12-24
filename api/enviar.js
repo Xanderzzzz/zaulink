@@ -28,8 +28,9 @@ async function enviarPorGmail(cuenta, datos) {
   return j;
 }
 
-function htmlCorreo(cuerpo, pie) {
-  const parrafos = String(cuerpo).split(/\n{2,}/).map(p => `<p style="margin:0 0 14px">${escHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
+function htmlCorreo(cuerpo, pie, enlace) {
+  const parrafos = String(cuerpo).split(/\n{2,}/).map(p => `<p style="margin:0 0 14px">${escHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
+    + (enlace ? `<p style="margin:22px 0 6px;text-align:center"><a href="${escHtml(enlace)}" style="display:inline-block;background:#1e8e4f;color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:14px 22px;border-radius:10px">Ver la citación y confirmar que la recibí</a></p><p style="margin:0;text-align:center;font-size:12px;color:#777">Por favor, toque el botón para confirmar al docente que recibió esta convocatoria.</p>` : '');
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="margin:0;padding:0;background:#f4f4f4"><div style="max-width:620px;margin:0 auto;padding:24px 16px">
 <div style="background:#ffffff;border-radius:10px;padding:28px 24px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1a1a1a">${parrafos}</div>
@@ -48,6 +49,10 @@ export default async function handler(req, res) {
     const asunto = String(b.asunto || '').slice(0, 300).replace(/[\r\n]+/g, ' ').trim();
     const cuerpo = String(b.cuerpo || '').slice(0, 20000).trim();
     if (!b.estudiante_id || !asunto || !cuerpo) return responder(res, 400, { error: 'Faltan datos del comunicado' });
+    // Convocatoria con citación en línea: botón para ver la citación y confirmar la recepción
+    const host = String(req.headers?.['x-forwarded-host'] || req.headers?.host || 'zaulink.com').replace(/[^A-Za-z0-9.:\-]/g, '');
+    const enlace = /^[A-Za-z0-9]{16,40}$/.test(String(b.conv_token || '')) ? `https://${host}/c/${b.conv_token}?v=correo` : '';
+    const textoEnlace = enlace ? `\n\nVea la citación y confirme que la recibió: ${enlace}` : '';
 
     const { data: est, error: e1 } = await admin.from('estudiantes')
       .select('id, nombre, correo, curso_id').eq('id', b.estudiante_id).eq('docente_id', user.id).single();
@@ -91,7 +96,7 @@ export default async function handler(req, res) {
       if (hoy >= limite) return responder(res, 429, { error: `Llegaste al límite de ${limite} correos de hoy desde tu Gmail. Puedes seguir usando WhatsApp.` });
       const pie = `Mensaje enviado por ${nombre}${institucion} mediante ZauLink.`;
       try {
-        await enviarPorGmail(cuenta, { nombre, email: cuenta.email, destino, asunto, texto: cuerpo + `\n\n--\n${pie}`, html: htmlCorreo(cuerpo, pie) });
+        await enviarPorGmail(cuenta, { nombre, email: cuenta.email, destino, asunto, texto: cuerpo + textoEnlace + `\n\n--\n${pie}`, html: htmlCorreo(cuerpo, pie, enlace) });
         via = 'gmail';
       } catch (err) {
         console.error('Gmail', err.http, err.codigo, err.message);
@@ -116,8 +121,8 @@ export default async function handler(req, res) {
         from: `${nombre} <${remitente}>`,
         to: [destino],
         subject: asunto,
-        text: cuerpo + `\n\n--\n${pie}`,
-        html: htmlCorreo(cuerpo, pie),   // versión con formato además del texto: mejora la entrega
+        text: cuerpo + textoEnlace + `\n\n--\n${pie}`,
+        html: htmlCorreo(cuerpo, pie, enlace),   // versión con formato además del texto: mejora la entrega
       };
       if (correoValido(perfil.correo_respuesta)) envio.reply_to = perfil.correo_respuesta.trim();
 
