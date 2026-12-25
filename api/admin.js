@@ -111,7 +111,8 @@ export default async function handler(req, res) {
     console.error(err);
     const m = String(err.message || '');
     const col = m.match(/'(\w+)' column/);
-    if (/schema cache/i.test(m) && col) return responder(res, 500, { error: `Falta actualizar la base de datos (columna «${col[1]}»). Ejecuta en Supabase el archivo SQL más reciente (04_modulos.sql) y, si persiste: notify pgrst, 'reload schema';` });
+    if (/instituciones|inst_miembros|inst_cursos/.test(m) && /does not exist|schema cache|not find/i.test(m)) return responder(res, 500, { error: 'Falta crear las tablas del Plan Institucional: ejecuta en Supabase el archivo 19_plan_institucional.sql.' });
+    if (/schema cache/i.test(m) && col) return responder(res, 500, { error: `Falta actualizar la base de datos (columna «${col[1]}»). Ejecuta en Supabase el archivo SQL más reciente de la carpeta supabase y, si persiste: notify pgrst, 'reload schema';` });
     responder(res, err.status || 500, { error: m || 'Error del servidor' });
   }
 }
