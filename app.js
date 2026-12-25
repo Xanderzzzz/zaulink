@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 73;
+const VERSION = 74;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -237,6 +237,7 @@ async function cargarTodo(silencioso) {
     Object.assign(D, { perfil, cursos, asignaturas, estudiantes, tipos, coms, actividades, alertas, word, notas: {}, mej: {}, sup: {}, ntri: {}, citas: citas || [] });
     D.citasOk = !!citas;
     await cargarConvs();
+    await cargarInst().catch(() => {});
     if (silencioso) {
       U.cursoId = curso(U.cursoId) ? U.cursoId : cursos[0]?.id || null;
       U.curEd = curso(U.curEd) ? U.curEd : cursos[0]?.id || null;
@@ -297,9 +298,9 @@ function render() {
   $('cab').hidden = false;
   app.classList.remove('full');
   $('quien').textContent = (D.perfil.nombre || D.perfil.email || '') + (esAdmin() ? ' · administrador' : '');
-  const tabs = esAdmin() ? [...TABS, ['admin', 'Docentes']] : TABS;
+  const tabs = [...TABS, ...(D.inst ? [['inst', 'Institución']] : []), ...(esAdmin() ? [['admin', 'Docentes']] : [])];
   $('nav').innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}" aria-current="${U.tab === k}">${l}${k === 'notas' && !modulo('calificaciones') ? ' ' + CANDADO : ''}${k === 'atencion' && citasPorMarcar().length ? ` <span class="badge">${citasPorMarcar().length}</span>` : ''}</button>`).join('') + '<button id="salir">Salir</button>';
-  ({ panel: vPanel, notas: vNotas, informe: vInforme, reporte: vReporte, resumen: vResumen, atencion: vAtencion, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin }[U.tab] || vPanel)();
+  ({ panel: vPanel, notas: vNotas, informe: vInforme, reporte: vReporte, resumen: vResumen, atencion: vAtencion, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin, inst: vInst }[U.tab] || vPanel)();
   programarGuia();
 }
 
@@ -1041,7 +1042,7 @@ async function vAdmin() {
   if (!esAdmin()) { U.tab = 'panel'; return render(); }
   if (!U.admin) {
     app.innerHTML = '<div class="cargando">Cargando docentes…</div>';
-    try { U.admin = (await api('/api/admin', { accion: 'listar' })).docentes; } catch (e) { app.innerHTML = `<div class="panel"><p class="nota">${esc(e.message)}</p></div>`; return; }
+    try { U.admin = (await api('/api/admin', { accion: 'listar' })).docentes; U.adminInst = await api('/api/admin', { accion: 'inst_listar' }).catch(() => null); } catch (e) { app.innerHTML = `<div class="panel"><p class="nota">${esc(e.message)}</p></div>`; return; }
     if (U.tab !== 'admin') return;
   }
   const hoy = iso(new Date()), en1 = new Date(); en1.setFullYear(en1.getFullYear() + 1);
@@ -1058,20 +1059,379 @@ async function vAdmin() {
   </form>
   <div class="panel"><h2>Docentes (${U.admin.length})</h2>
    <p style="margin:0">${U.admin.filter(vig).length} con licencia vigente · ${U.admin.reduce((s, d) => s + d.comunicados30, 0)} comunicados en los últimos 30 días.</p>
-   <div class="scroll"><table class="stack"><thead><tr><th>Docente</th><th>Estado</th><th>Licencia hasta</th><th>Activo</th><th>Plan</th><th>Formatos</th><th>Estudiantes</th><th>Comunicados 30 días</th><th></th></tr></thead><tbody>
+   <div class="scroll"><table class="stack"><thead><tr><th>Docente</th><th>Estado</th><th>Licencia hasta</th><th>Activo</th><th>Plan</th><th>Formatos</th><th>Institución</th><th>Estudiantes</th><th>Comunicados 30 días</th><th></th></tr></thead><tbody>
    ${U.admin.map(d => `<tr data-doc="${d.id}"><td><b>${esc(d.nombre || '(sin nombre)')}</b><br><small>${esc(d.email)}${d.rol === 'admin' ? ' · admin' : ''}</small></td>
     <td><span class="estado ${vig(d) ? 'si' : 'no'}">${vig(d) ? 'Vigente' : 'Inactiva'}</span></td>
     <td><input type="date" data-adm="licencia_hasta" value="${esc(d.licencia_hasta || '')}" aria-label="Licencia hasta"></td>
     <td><input type="checkbox" data-adm="activo" ${d.activo ? 'checked' : ''} aria-label="Activo"></td>
     <td>${d.rol === 'admin' ? '<small>todo incluido</small>' : `<select data-adm="plan" aria-label="Plan"><option value="basico" ${d.plan !== 'pro' ? 'selected' : ''}>Básico</option><option value="pro" ${d.plan === 'pro' ? 'selected' : ''}>Pro</option></select>`}</td>
     <td>${d.rol === 'admin' ? '<small>todos</small>' : `<div class="adm-formatos">${Object.entries(INST).map(([k, v]) => `<label class="check" style="font-weight:500;white-space:nowrap"><input type="checkbox" data-adm="mod_${k}" ${(d.modulos || []).includes(k) ? 'checked' : ''}> ${esc(v.boton)}</label>`).join('')}</div>`}</td>
+    <td class="adm-inst">${adminInstCelda(d)}</td>
     <td class="n">${d.estudiantes}</td><td class="n">${d.comunicados30}</td>
     <td><button class="sm" data-clave="${d.id}">Nueva contraseña</button></td></tr>`).join('')}
    </tbody></table></div>
    <p class="sample">Los cambios de licencia y estado se guardan solos. Deja la fecha vacía para una licencia sin vencimiento.</p>
    ${U.claveNueva ? `<p class="okmsg">Nueva contraseña de ${esc(U.claveNueva.email)}: <span style="font-family:ui-monospace,monospace;user-select:all">${esc(U.claveNueva.clave)}</span></p>` : ''}
+  </div></div>${adminInstPanel()}`;
+}
+
+// ---------- PLAN INSTITUCIONAL (SQL 19): cursos y nómina de la institución, tutores y consolidado ----------
+// Cada docente conserva sus cursos y los vincula al curso de la institución (o lo trae ya hecho).
+// El docente entrega al tutor sus notas ya calculadas; el tutor ve el consolidado y registra el comportamiento.
+const COMP = ['A', 'B', 'C', 'D', 'E'];
+const COMP_TXT = { A: 'Muy satisfactorio', B: 'Satisfactorio', C: 'Poco satisfactorio', D: 'Mejorable', E: 'Insatisfactorio' };
+const esCoord = () => D.inst?.rol === 'coordinador';
+const icurso = id => (D.icursos || []).find(c => c.id === id);
+const iestDe = id => (D.iests || []).filter(e => e.inst_curso_id === id && e.activo !== false).sort((a, b) => (a.orden - b.orden) || a.nombre.localeCompare(b.nombre, 'es'));
+const miembro = id => (D.inst?.miembros || []).find(m => m.id === id);
+const misTutorias = () => (D.icursos || []).filter(c => c.tutor_id === D.perfil.id);
+const verConsolidado = () => esCoord() || misTutorias().length > 0;
+const fechaHoraLocal = s => { if (!s) return ''; const d = new Date(s); return `${d.getDate()} de ${MESES[d.getMonth()]}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+
+async function cargarInst() {
+  D.inst = null; D.icursos = []; D.iests = []; D.misEntregas = {};
+  let info = null;
+  try { const r = await sb.rpc('inst_info'); if (!r.error) info = r.data; } catch {}
+  if (!info || !info.institucion) return;
+  D.inst = info;
+  const [cs, es, ent] = await Promise.all([
+    q(sb.from('inst_cursos').select('*').order('orden').order('nombre')),
+    todo(() => sb.from('inst_estudiantes').select('*').order('nombre')),
+    todo(() => sb.from('consolidado_notas').select('inst_curso_id,entregado').eq('docente_id', D.perfil.id)).catch(() => []),
+  ]);
+  D.icursos = cs; D.iests = es;
+  for (const r of ent) if (!D.misEntregas[r.inst_curso_id] || r.entregado > D.misEntregas[r.inst_curso_id]) D.misEntregas[r.inst_curso_id] = r.entregado;
+}
+
+function vInst() {
+  if (!D.inst) { U.tab = 'panel'; return render(); }
+  const subs = [verConsolidado() && ['consol', 'Consolidado del tutor'], ['vinc', 'Mis cursos'], (esCoord() || misTutorias().length) && ['cursos', esCoord() ? 'Cursos y nómina' : 'Nómina de mi curso'], esCoord() && ['docentes', 'Docentes']].filter(Boolean);
+  if (!subs.some(([k]) => k === U.iSub)) U.iSub = subs[0][0];
+  const cab = `<div class="panel noprint inst-cab"><div><h2 style="margin:0">${esc(D.inst.institucion.nombre)}</h2>
+    <p class="sample" style="margin:2px 0 0">Plan Institucional · ${esCoord() ? 'Coordinador/a' : misTutorias().length ? 'Docente tutor/a de ' + misTutorias().map(c => esc(c.nombre)).join(', ') : 'Docente'}</p></div>
+    <div class="sub-tabs">${subs.map(([k, l]) => `<button data-isub="${k}" aria-pressed="${U.iSub === k}">${l}</button>`).join('')}</div></div>`;
+  const cuerpo = { consol: vConsolidado, vinc: vVincular, cursos: vICursos, docentes: vIDocentes }[U.iSub]();
+  app.innerHTML = avisoLicencia() + cab + cuerpo;
+}
+
+// ---- Mis cursos: vincular los cursos propios (opción A) o traer uno de la institución (opción B) ----
+function vVincular() {
+  const usados = new Set(D.cursos.map(c => c.inst_curso_id).filter(Boolean));
+  const opciones = sel => `<option value="">— Sin vincular —</option>${D.icursos.map(ic => `<option value="${ic.id}" ${ic.id === sel ? 'selected' : ''}>${esc(ic.nombre)}</option>`).join('')}`;
+  const tarjeta = c => {
+    const ests = estDe(c.id), ic = icurso(c.inst_curso_id);
+    if (!ic) return `<div class="ivinc"><div class="ivinc-cab"><b>${esc(c.nombre)}</b><label class="sel-inline">Curso de la institución<select data-ivinc="${c.id}">${opciones('')}</select></label></div><p class="sample" style="margin:0">${ests.length} estudiantes · sin vincular</p></div>`;
+    const nom = iestDe(ic.id), tomados = new Set(ests.map(e => e.inst_est_id).filter(Boolean)), sin = ests.filter(e => !e.inst_est_id);
+    const libres = nom.filter(n => !tomados.has(n.id));
+    return `<div class="ivinc ok"><div class="ivinc-cab"><b>${esc(c.nombre)}</b><label class="sel-inline">Curso de la institución<select data-ivinc="${c.id}">${opciones(ic.id)}</select></label></div>
+      <p style="margin:0">${sin.length ? `<span class="estado no">${ests.length - sin.length} de ${ests.length} enlazados</span>` : `<span class="estado si">✓ Los ${ests.length} estudiantes enlazados</span>`} · Tutor/a: <b>${esc(miembro(ic.tutor_id)?.nombre || 'sin asignar')}</b>${D.misEntregas[ic.id] ? ` · Notas entregadas: ${esc(fechaHoraLocal(D.misEntregas[ic.id]))}` : ''}</p>
+      ${sin.length ? `<button class="sm" data-iauto="${c.id}" style="justify-self:start">Emparejar por nombre con la nómina</button>
+      <details ${sin.length <= 8 ? 'open' : ''}><summary>${sin.length} sin enlazar: elige a quién corresponde</summary>
+       <div class="iemp">${sin.map(e => `<label><span>${esc(e.nombre)}</span><select data-iemp="${e.id}"><option value="">— Elige de la nómina —</option>${libres.map(n => `<option value="${n.id}">${esc(n.nombre)}</option>`).join('')}</select></label>`).join('')}</div>
+       ${!nom.length ? '<p class="sample">La nómina de este curso aún está vacía. El coordinador o el tutor debe cargarla.</p>' : ''}
+      </details>` : ''}</div>`;
+  };
+  const libresInst = D.icursos.filter(ic => !usados.has(ic.id));
+  return `<div class="panel"><h2>Mis cursos</h2>
+   <p class="sample">Vincula cada curso tuyo con el de la institución. Así tus estudiantes quedan enlazados a la nómina oficial y puedes entregar tus notas al tutor desde <b>Calificaciones</b>. Tus notas e insumos siguen siendo solo tuyos: el tutor ve únicamente los promedios que entregas.</p>
+   ${D.cursos.length ? D.cursos.map(tarjeta).join('') : '<p class="vacio">Aún no tienes cursos propios.</p>'}
+  </div>
+  <div class="panel"><h2>Traer un curso de la institución</h2>
+   <p class="sample">Si aún no tienes el curso en ZauLink, tráelo con su nómina ya cargada y enlazada. Luego solo completa los datos de los representantes en <b>Cursos y estudiantes</b>.</p>
+   ${libresInst.length ? `<div class="row"><select id="i-traer" style="flex:1 1 220px">${libresInst.map(ic => `<option value="${ic.id}">${esc(ic.nombre)} (${iestDe(ic.id).length} estudiantes)</option>`).join('')}</select><button class="pri" id="i-traer-btn">Traer curso</button></div>` : '<p class="vacio">Ya tienes vinculados todos los cursos de la institución, o aún no hay cursos creados.</p>'}
+  </div>`;
+}
+async function vincularCurso(cursoId, icId) {
+  const c = curso(cursoId);
+  await q(sb.from('cursos').update({ inst_curso_id: icId || null }).eq('id', cursoId));
+  c.inst_curso_id = icId || null;
+  estDe(cursoId).forEach(e => { e.inst_est_id = null; });
+  if (icId) { const n = await emparejarCurso(cursoId); toast(`Curso vinculado: ${n} estudiante(s) enlazados por nombre`); } else toast('Curso desvinculado');
+}
+async function emparejarCurso(cursoId) {
+  const c = curso(cursoId), nom = iestDe(c?.inst_curso_id); if (!nom.length) return 0;
+  const tomados = new Set(estDe(cursoId).map(e => e.inst_est_id).filter(Boolean));
+  const cambios = [];
+  for (const e of estDe(cursoId).filter(e => !e.inst_est_id)) {
+    const m = emparejarEst(nom.filter(n => !tomados.has(n.id)), e.nombre);
+    if (m) { tomados.add(m.id); cambios.push([e, m.id]); }
+  }
+  for (let i = 0; i < cambios.length; i += 10)
+    await Promise.all(cambios.slice(i, i + 10).map(([e, id]) => q(sb.from('estudiantes').update({ inst_est_id: id }).eq('id', e.id)).then(() => { e.inst_est_id = id; })));
+  return cambios.length;
+}
+async function traerCurso(icId) {
+  const ic = icurso(icId); if (!ic) return;
+  let nombre = ic.nombre; if (D.cursos.some(c => norm(c.nombre) === norm(nombre))) nombre += ' (institución)';
+  const [nuevo] = await q(sb.from('cursos').insert({ nombre, orden: D.cursos.length + 1, inst_curso_id: ic.id }).select());
+  D.cursos.push(nuevo);
+  const filas = iestDe(ic.id).map(n => ({ curso_id: nuevo.id, nombre: n.nombre, inst_est_id: n.id }));
+  for (let i = 0; i < filas.length; i += 200) D.estudiantes.push(...await q(sb.from('estudiantes').insert(filas.slice(i, i + 200)).select()));
+  toast(`Curso ${nombre} creado con ${filas.length} estudiantes`);
+}
+
+// ---- Cursos y nómina (coordinador: todos; tutor: los suyos) ----
+function vICursos() {
+  const editables = esCoord() ? D.icursos : misTutorias();
+  if (!editables.some(c => c.id === U.iCurso)) U.iCurso = editables[0]?.id || null;
+  const ic = icurso(U.iCurso), nom = ic ? iestDe(ic.id) : [];
+  const docentes = (D.inst.miembros || []);
+  return `<div class="two">
+  <div class="panel side">
+   <h2>${esCoord() ? 'Cursos de la institución' : 'Mi curso'}</h2>
+   ${esCoord() ? `<form id="f-icurso" class="row"><input id="ic-nombre" placeholder="Ej.: 8vo A, 1ro BGU B" required style="flex:1 1 160px"><button class="pri">Agregar curso</button></form>` : ''}
+   <div class="icursos">${editables.map(c => `<div class="icurso ${c.id === U.iCurso ? 'sel' : ''}">
+     <button class="icurso-n" data-icsel="${c.id}" aria-pressed="${c.id === U.iCurso}"><b>${esc(c.nombre)}</b><small>${iestDe(c.id).length} estudiantes · tutor/a: ${esc(miembro(c.tutor_id)?.nombre || 'sin asignar')}</small></button>
+     ${esCoord() ? `<label class="sel-inline">Tutor/a<select data-itutor="${c.id}"><option value="">— Sin asignar —</option>${docentes.map(m => `<option value="${m.id}" ${m.id === c.tutor_id ? 'selected' : ''}>${esc(m.nombre || m.email || 'Docente')}</option>`).join('')}</select></label>
+     <button class="sm x" data-icdel="${c.id}">${U.armado === 'ic' + c.id ? '¿Borrar curso y nómina?' : 'Eliminar'}</button>` : ''}
+   </div>`).join('') || '<p class="vacio">Todavía no hay cursos. Agrega el primero.</p>'}</div>
+  </div>
+  <div class="panel">
+   ${ic ? `<h2>Nómina de ${esc(ic.nombre)} (${nom.length})</h2>
+   <p class="sample">Es la lista oficial del curso (como en el SIEE). Los docentes enlazan a sus estudiantes con esta lista y el consolidado sale en este orden.</p>
+   <label>Pegar estudiantes (uno por línea; puede incluir la cédula)<textarea id="ic-pegar" rows="5" placeholder="ALVARADO PAZ MATEO&#10;1723456789	BENÍTEZ ROJAS SOFÍA"></textarea></label>
+   <button class="pri" id="ic-agregar" style="justify-self:start">Agregar a la nómina</button>
+   ${nom.length ? `<div class="scroll"><table class="stack inom"><thead><tr><th>N.º</th><th>Estudiante</th><th>Cédula</th><th></th></tr></thead><tbody>
+    ${nom.map((n, i) => `<tr><td class="n">${i + 1}</td><td>${esc(n.nombre)}</td><td>${esc(n.cedula || '')}</td><td><button class="sm x" data-iedel="${n.id}">${U.armado === 'ie' + n.id ? '¿Quitar?' : 'Quitar'}</button></td></tr>`).join('')}
+   </tbody></table></div>` : '<p class="vacio">La nómina está vacía. Pégala desde el SIEE o desde Excel.</p>'}` : '<p class="vacio">Elige un curso.</p>'}
   </div></div>`;
 }
+function leerNomina(txt) {
+  const out = [];
+  for (const l of String(txt).split(/\r?\n/)) {
+    const partes = l.split(/\t|;|,(?=\s*\d{10})/).map(x => x.trim()).filter(Boolean); if (!partes.length) continue;
+    const ced = partes.find(x => /^\d{10}$/.test(x.replace(/[\s-]/g, ''))) || '';
+    const nombre = partes.filter(x => x !== ced && !/^\d{1,3}[.)]?$/.test(x)).sort((a, b) => b.length - a.length)[0] || '';
+    if (nombre.replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ]/g, '').length >= 3) out.push({ nombre: nombre.replace(/^\d+[.)-]\s*/, ''), cedula: ced.replace(/[\s-]/g, '') });
+  }
+  return out;
+}
+
+// ---- Docentes de la institución (coordinador) ----
+function vIDocentes() {
+  const tut = id => D.icursos.filter(c => c.tutor_id === id).map(c => c.nombre).join(', ');
+  return `<div class="two">
+  <form class="panel side" id="f-idoc"><h2>Agregar docente</h2>
+   <p class="sample">El docente debe tener ya su cuenta de ZauLink. Escribe el correo con el que entra.</p>
+   <label>Correo del docente<input id="id-correo" type="email" required></label>
+   <label>Rol<select id="id-rol"><option value="docente">Docente</option><option value="coordinador">Coordinador/a</option></select></label>
+   <button class="pri">Agregar a la institución</button>
+  </form>
+  <div class="panel"><h2>Docentes (${D.inst.miembros.length})</h2>
+   <div class="scroll"><table class="stack"><thead><tr><th>Docente</th><th>Rol</th><th>Tutor/a de</th><th></th></tr></thead><tbody>
+   ${D.inst.miembros.map(m => `<tr><td><b>${esc(m.nombre || '(sin nombre)')}</b>${m.email ? `<br><small>${esc(m.email)}</small>` : ''}</td><td>${m.rol === 'coordinador' ? 'Coordinador/a' : 'Docente'}</td><td>${esc(tut(m.id) || '—')}</td>
+    <td>${m.id === D.perfil.id ? '<small>(tú)</small>' : `<button class="sm x" data-idquitar="${m.id}">${U.armado === 'id' + m.id ? '¿Quitar de la institución?' : 'Quitar'}</button>`}</td></tr>`).join('')}
+   </tbody></table></div>
+   <p class="sample">Al quitar a un docente, sus cursos dejan de estar vinculados. Las notas que ya entregó se conservan en el consolidado.</p>
+  </div></div>`;
+}
+
+// ---- Consolidado del tutor ----
+async function cargarConsolidado(icId) {
+  const [notas, comp, docs] = await Promise.all([
+    todo(() => sb.from('consolidado_notas').select('*').eq('inst_curso_id', icId)),
+    todo(() => sb.from('comportamiento').select('*').eq('inst_curso_id', icId)).catch(() => []),
+    sb.rpc('inst_docentes_curso', { c: icId }).then(r => r.data || []).catch(() => []),
+  ]);
+  U.cons = U.cons || {}; U.cons[icId] = { notas, comp, docs, at: Date.now() };
+}
+function datosConsolidado(icId, t) {
+  const C = U.cons[icId], nom = iestDe(icId);
+  const nombreDoc = id => C.docs.find(d => d.docente_id === id)?.nombre || miembro(id)?.nombre || 'Docente';
+  const cols = [...new Map(C.notas.map(r => [r.docente_id + '|' + r.asignatura, { k: r.docente_id + '|' + r.asignatura, asig: r.asignatura, doc: nombreDoc(r.docente_id) }])).values()]
+    .sort((a, b) => a.asig.localeCompare(b.asig, 'es') || a.doc.localeCompare(b.doc, 'es'));
+  const val = r => r == null ? null : t === 'A' ? (r.final ?? r.anual) : r['t' + t];
+  const idx = new Map(C.notas.map(r => [r.inst_est_id + '|' + r.docente_id + '|' + r.asignatura, r]));
+  const filas = nom.map((e, i) => {
+    const vals = cols.map(c => { const v = val(idx.get(e.id + '|' + c.k)); return v == null ? null : Number(v); });
+    const con = vals.filter(v => v != null);
+    const comp = t === 'A' ? null : C.comp.find(x => x.inst_est_id === e.id && x.trimestre === t)?.valor || '';
+    return { n: i + 1, e, vals, prom: con.length ? r2(prom(con)) : null, bajas: cols.filter((c, j) => vals[j] != null && vals[j] < umbral()).map(c => c.asig), comp };
+  });
+  return { cols, filas };
+}
+function vConsolidado() {
+  const lista = esCoord() ? D.icursos : misTutorias();
+  if (!lista.length) return '<div class="panel"><p class="vacio">Aún no hay cursos en la institución.</p></div>';
+  if (!lista.some(c => c.id === U.iCurso)) U.iCurso = lista[0].id;
+  const icId = U.iCurso, ic = icurso(icId), t = U.iTri || 1;
+  if (U.cons?.[icId] && Date.now() - U.cons[icId].at > 5 * 60e3) delete U.cons[icId];
+  if (!U.cons?.[icId]) { cargarConsolidado(icId).then(() => U.tab === 'inst' && U.iSub === 'consol' && vInst()).catch(e => toast(errorTxt(e))); return '<div class="cargando">Cargando el consolidado…</div>'; }
+  const C = U.cons[icId], { cols, filas } = datosConsolidado(icId, t), puedeComp = ic.tutor_id === D.perfil.id;
+  const entregaDe = id => { const r = C.notas.filter(x => x.docente_id === id); return r.length ? { asigs: [...new Set(r.map(x => x.asignatura))], at: r.reduce((m, x) => x.entregado > m ? x.entregado : m, '') } : null; };
+  const docs = [...new Map([...C.docs.map(d => [d.docente_id, d.nombre]), ...C.notas.map(r => [r.docente_id, C.docs.find(d => d.docente_id === r.docente_id)?.nombre || miembro(r.docente_id)?.nombre || 'Docente'])]).entries()];
+  const riesgo = filas.filter(f => f.bajas.length);
+  const titT = t === 'A' ? 'Promedio anual (con supletorio)' : `${t}.º trimestre`;
+  const celda = v => v == null ? '<td class="n vacia">—</td>' : `<td class="n${v < umbral() ? ' baja' : ''}">${f2(v)}</td>`;
+  return `<div class="panel noprint">
+   <div class="row" style="align-items:flex-end;gap:12px">
+    <label style="flex:1 1 200px">Curso<select id="i-ccurso">${lista.map(c => `<option value="${c.id}" ${c.id === icId ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></label>
+    <div><b class="lbl">Período</b><div class="cursos">${[1, 2, 3].map(n => `<button data-itri="${n}" aria-pressed="${n === t}">${n}.º trimestre</button>`).join('')}<button data-itri="A" aria-pressed="${t === 'A'}">Anual</button></div></div>
+   </div>
+   <div class="row"><button id="i-recargar" class="sm">↻ Actualizar</button><button id="i-excel" class="sm">Descargar Excel</button><button id="i-pdf" class="sm">Imprimir o guardar PDF</button>
+    <span class="sample">Actualizado ${esc(fechaHoraLocal(new Date(C.at).toISOString()))}</span></div>
+  </div>
+  <div class="panel noprint"><h3 style="margin:0">Entregas de notas</h3>
+   <div class="ientregas">${docs.length ? docs.map(([id, n]) => { const en = entregaDe(id); return `<div class="${en ? 'si' : 'no'}"><b>${esc(n)}</b><small>${en ? `${esc(en.asigs.join(', '))} · ${esc(fechaHoraLocal(en.at))}` : 'Aún no entrega notas'}</small></div>`; }).join('') : '<p class="sample" style="margin:0">Ningún docente ha vinculado todavía su curso con este.</p>'}</div>
+  </div>
+  <div class="panel cons-hoja">
+   <div class="cons-tit"><b>${esc(D.inst.institucion.nombre)}</b><span>Consolidado de calificaciones · ${esc(ic.nombre)} · ${esc(titT)} · Año lectivo ${esc(anioLectivo(new Date()))}</span><span>Tutor/a: ${esc(miembro(ic.tutor_id)?.nombre || '—')}</span></div>
+   ${cols.length || filas.length ? `<div class="scroll"><table class="tcons"><thead><tr><th>N.º</th><th class="izq">Estudiante</th>${cols.map(c => `<th><span>${esc(c.asig)}</span><small>${esc(c.doc)}</small></th>`).join('')}<th>Promedio</th>${t === 'A' ? '' : '<th>Comportamiento</th>'}</tr></thead><tbody>
+    ${filas.map(f => `<tr><td class="n">${f.n}</td><td class="izq">${esc(f.e.nombre)}</td>${f.vals.map(celda).join('')}${f.prom == null ? '<td class="n vacia">—</td>' : `<td class="n prom${f.prom < umbral() ? ' baja' : ''}">${f2(f.prom)}</td>`}
+     ${t === 'A' ? '' : `<td class="n">${puedeComp ? `<select class="comp" data-icomp="${f.e.id}" aria-label="Comportamiento de ${esc(f.e.nombre)}"><option value=""></option>${COMP.map(x => `<option ${x === f.comp ? 'selected' : ''}>${x}</option>`).join('')}</select><span class="solo-print">${esc(f.comp)}</span>` : esc(f.comp || '—')}</td>`}</tr>`).join('')}
+   </tbody></table></div>` : '<p class="vacio">La nómina de este curso está vacía.</p>'}
+   ${t === 'A' ? '' : `<p class="sample cons-ley">Comportamiento: ${COMP.map(x => `<b>${x}</b> ${COMP_TXT[x]}`).join(' · ')}</p>`}
+   <div class="cons-firmas"><div><span class="linea"></span>Tutor/a: ${esc(miembro(ic.tutor_id)?.nombre || '')}</div><div><span class="linea"></span>Coordinación / Secretaría</div></div>
+  </div>
+  <div class="panel noprint"><h3 style="margin:0">Estudiantes en riesgo (${riesgo.length})</h3>
+   ${riesgo.length ? `<ul class="iriesgo">${riesgo.map(f => `<li><b>${esc(f.e.nombre)}</b>: ${esc(f.bajas.join(', '))}</li>`).join('')}</ul>` : `<p class="sample" style="margin:0">Ningún estudiante tiene asignaturas bajo ${f2(umbral())} en este período.</p>`}
+  </div>`;
+}
+async function excelConsolidado() {
+  const icId = U.iCurso, ic = icurso(icId), t = U.iTri || 1, { cols, filas } = datosConsolidado(icId, t);
+  await cargarXLSX();
+  const per = t === 'A' ? 'Anual' : `${t}.º trimestre`;
+  const aoa = [[D.inst.institucion.nombre], [`Consolidado de calificaciones · ${ic.nombre} · ${per} · Año lectivo ${anioLectivo(new Date())}`], [`Tutor/a: ${miembro(ic.tutor_id)?.nombre || ''}`], [],
+    ['N.º', 'Estudiante', ...cols.map(c => `${c.asig} (${c.doc})`), 'Promedio', ...(t === 'A' ? [] : ['Comportamiento'])],
+    ...filas.map(f => [f.n, f.e.nombre, ...f.vals.map(v => v ?? ''), f.prom ?? '', ...(t === 'A' ? [] : [f.comp])])];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [{ wch: 5 }, { wch: 38 }, ...cols.map(() => ({ wch: 14 })), { wch: 10 }, { wch: 15 }];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Consolidado');
+  await descargarB64(limpiaNombreArchivo(`Consolidado ${ic.nombre} ${per}`) + '.xlsx', XLSX.write(wb, { type: 'base64', bookType: 'xlsx' }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+
+// ---- Entregar notas al tutor (desde Calificaciones) ----
+function bloqueEntrega(c) {
+  const cu = curso(c); if (!D.inst || !cu?.inst_curso_id) return '';
+  const ic = icurso(cu.inst_curso_id), sin = estDe(c).filter(e => !e.inst_est_id).length;
+  return `<div class="grid1">
+    <b class="lbl">Plan Institucional</b>
+    <button type="button" class="pri" id="n-entregar">Entregar notas al tutor de ${esc(ic?.nombre || '')}</button>
+    <p class="sample">Envía al tutor/a (${esc(miembro(ic?.tutor_id)?.nombre || 'sin asignar')}) los promedios de los tres trimestres, el anual y el supletorio de todas tus asignaturas de este curso. Puedes volver a entregarlas cuando cambien.${D.misEntregas[cu.inst_curso_id] ? ` Última entrega: <b>${esc(fechaHoraLocal(D.misEntregas[cu.inst_curso_id]))}</b>.` : ''}${sin ? ` <b>${sin} estudiante(s) sin enlazar</b> no se entregan: revísalos en Institución › Mis cursos.` : ''}</p>
+   </div>`;
+}
+async function entregarNotas(c) {
+  const cu = curso(c); if (!cu?.inst_curso_id) return;
+  await cargarNotas(c);
+  const filas = [];
+  for (const e of estDe(c).filter(e => e.inst_est_id)) for (const a of asigsDelCurso(c)) {
+    const [t1, t2, t3] = [1, 2, 3].map(t => promTri(c, a.id, t, e.id)?.p ?? null), fa = finalAsig(c, a.id, e.id);
+    if (t1 == null && t2 == null && t3 == null) continue;
+    filas.push({ inst_est_id: e.inst_est_id, inst_curso_id: cu.inst_curso_id, docente_id: D.perfil.id, asignatura: a.nombre, t1, t2, t3, anual: fa?.an ?? null, supletorio: fa?.sup ?? null, final: fa?.fin ?? null });
+  }
+  if (!filas.length) { toast('No hay notas para entregar en este curso'); return; }
+  for (let i = 0; i < filas.length; i += 200) await q(sb.from('consolidado_notas').upsert(filas.slice(i, i + 200), { onConflict: 'inst_est_id,docente_id,asignatura' }));
+  D.misEntregas[cu.inst_curso_id] = new Date().toISOString();
+  if (U.cons) delete U.cons[cu.inst_curso_id];
+  const nAs = new Set(filas.map(f => f.asignatura)).size;
+  toast(`Notas entregadas al tutor: ${new Set(filas.map(f => f.inst_est_id)).size} estudiantes, ${nAs} asignatura(s)`);
+}
+
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('button'); if (!b || !D.perfil) return;
+  const d = b.dataset;
+  const rehacer = () => { if (U.tab === 'inst') vInst(); };
+  try {
+    if (d.isub) { U.iSub = d.isub; vInst(); scrollTo(0, 0); return; }
+    if (d.icsel) { U.iCurso = d.icsel; vInst(); return; }
+    if (d.itri) { U.iTri = d.itri === 'A' ? 'A' : Number(d.itri); vInst(); return; }
+    if (b.id === 'i-recargar') { b.disabled = true; await cargarConsolidado(U.iCurso); vInst(); return; }
+    if (b.id === 'i-excel') { await excelConsolidado(); return; }
+    if (b.id === 'i-pdf') {
+      let st = $('cons-print'); if (!st) { st = document.createElement('style'); st.id = 'cons-print'; st.textContent = '@page{size:A4 landscape;margin:10mm}'; document.head.appendChild(st); }
+      addEventListener('afterprint', () => $('cons-print')?.remove(), { once: true }); setTimeout(() => $('cons-print')?.remove(), 60000);
+      setTimeout(() => { if (window.ZauLinkApp?.imprimir) window.ZauLinkApp.imprimir(); else window.print(); }, 100); return;
+    }
+    if (d.iauto) { b.disabled = true; const n = await emparejarCurso(d.iauto); toast(n ? `${n} estudiante(s) enlazados` : 'No se encontraron coincidencias claras: elígelos de la lista'); rehacer(); return; }
+    if (b.id === 'i-traer-btn') { b.disabled = true; await traerCurso($('i-traer').value); rehacer(); return; }
+    if (b.id === 'ic-agregar') {
+      const nuevos = leerNomina($('ic-pegar').value), ya = new Set(iestDe(U.iCurso).map(n => norm(n.nombre)));
+      const filas = nuevos.filter(n => !ya.has(norm(n.nombre))).map((n, i) => ({ inst_curso_id: U.iCurso, institucion_id: icurso(U.iCurso).institucion_id, nombre: n.nombre, cedula: n.cedula, orden: iestDe(U.iCurso).length + i + 1 }));
+      if (!filas.length) { toast(nuevos.length ? 'Esos estudiantes ya están en la nómina' : 'Pega al menos un nombre'); return; }
+      b.disabled = true; D.iests.push(...await q(sb.from('inst_estudiantes').insert(filas).select()));
+      toast(`${filas.length} estudiante(s) agregados a la nómina`); rehacer(); return;
+    }
+    if (d.iedel) {
+      if (U.armado !== 'ie' + d.iedel) { U.armado = 'ie' + d.iedel; rehacer(); return; }
+      U.armado = ''; await q(sb.from('inst_estudiantes').delete().eq('id', d.iedel)); D.iests = D.iests.filter(x => x.id !== d.iedel); rehacer(); return;
+    }
+    if (d.icdel) {
+      if (U.armado !== 'ic' + d.icdel) { U.armado = 'ic' + d.icdel; rehacer(); return; }
+      U.armado = ''; await q(sb.from('inst_cursos').delete().eq('id', d.icdel));
+      D.icursos = D.icursos.filter(x => x.id !== d.icdel); D.iests = D.iests.filter(x => x.inst_curso_id !== d.icdel); toast('Curso eliminado'); rehacer(); return;
+    }
+    if (d.idquitar) {
+      if (U.armado !== 'id' + d.idquitar) { U.armado = 'id' + d.idquitar; rehacer(); return; }
+      U.armado = ''; await q(sb.rpc('inst_quitar_docente', { docente: d.idquitar })); await cargarInst(); toast('Docente quitado de la institución'); rehacer(); return;
+    }
+    if (b.id === 'n-entregar') { b.disabled = true; b.textContent = 'Entregando…'; await entregarNotas(U.nCurso); if (U.tab === 'notas') vNotas(); return; }
+  } catch (e) { toast(errorTxt(e)); rehacer(); }
+});
+document.addEventListener('change', async ev => {
+  const el = ev.target, d = el.dataset || {}; if (!D.perfil) return;
+  try {
+    if (el.id === 'i-ccurso') { U.iCurso = el.value; vInst(); return; }
+    if (d.ivinc) { el.disabled = true; await vincularCurso(d.ivinc, el.value); vInst(); return; }
+    if (d.iemp) { if (!el.value) return; const e = estudiante(d.iemp); await q(sb.from('estudiantes').update({ inst_est_id: el.value }).eq('id', e.id)); e.inst_est_id = el.value; toast('Enlazado: ' + e.nombre); vInst(); return; }
+    if (d.itutor) { await q(sb.from('inst_cursos').update({ tutor_id: el.value || null }).eq('id', d.itutor)); icurso(d.itutor).tutor_id = el.value || null; toast('Tutor/a actualizado'); vInst(); return; }
+    if (d.icomp) {
+      const icId = U.iCurso, t = U.iTri || 1, C = U.cons[icId];
+      if (!el.value) { await q(sb.from('comportamiento').delete().eq('inst_est_id', d.icomp).eq('trimestre', t)); C.comp = C.comp.filter(x => !(x.inst_est_id === d.icomp && x.trimestre === t)); }
+      else {
+        const [r] = await q(sb.from('comportamiento').upsert({ inst_est_id: d.icomp, inst_curso_id: icId, trimestre: t, valor: el.value }, { onConflict: 'inst_est_id,trimestre' }).select());
+        C.comp = C.comp.filter(x => !(x.inst_est_id === d.icomp && x.trimestre === t)); C.comp.push(r || { inst_est_id: d.icomp, trimestre: t, valor: el.value });
+      }
+      el.style.borderColor = '#1fbf6b'; setTimeout(() => { el.style.borderColor = ''; }, 900); return;
+    }
+  } catch (e) { toast(errorTxt(e)); if (U.tab === 'inst') vInst(); }
+});
+document.addEventListener('submit', async ev => {
+  const f = ev.target; if (!['f-icurso', 'f-idoc'].includes(f.id)) return;
+  ev.preventDefault(); const btn = f.querySelector('button.pri'); if (btn) btn.disabled = true;
+  try {
+    if (f.id === 'f-icurso') {
+      const nombre = $('ic-nombre').value.trim(); if (!nombre) return;
+      const [c] = await q(sb.from('inst_cursos').insert({ institucion_id: D.inst.institucion.id, nombre, orden: D.icursos.length + 1 }).select());
+      D.icursos.push(c); U.iCurso = c.id; toast('Curso agregado: ' + nombre);
+    }
+    if (f.id === 'f-idoc') {
+      const r = await q(sb.rpc('inst_agregar_docente', { correo: $('id-correo').value.trim(), nuevo_rol: $('id-rol').value }));
+      await cargarInst(); toast('Agregado: ' + (r?.nombre || 'docente'));
+    }
+    vInst();
+  } catch (e) { toast(errorTxt(e)); if (btn) btn.disabled = false; }
+}, true);
+
+// ---- Administrador: instituciones del Plan Institucional (pestaña Docentes) ----
+function adminInstPanel() {
+  const A = U.adminInst; if (!A) return '';
+  return `<div class="panel"><h2>Plan Institucional</h2>
+   <form id="f-ainst" class="row"><input id="ai-nombre" placeholder="Nombre de la institución" required style="flex:2 1 220px"><input id="ai-amie" placeholder="Código AMIE (opcional)" style="flex:1 1 120px"><button class="pri">Crear institución</button></form>
+   ${A.instituciones.length ? `<ul class="iadm">${A.instituciones.map(i => `<li><b>${esc(i.nombre)}</b>${i.amie ? ` · AMIE ${esc(i.amie)}` : ''} · ${A.miembros.filter(m => m.institucion_id === i.id).length} docentes · coordinador/a: ${esc(A.miembros.filter(m => m.institucion_id === i.id && m.rol === 'coordinador').map(m => U.admin.find(x => x.id === m.docente_id)?.nombre || '').join(', ') || 'sin asignar')}</li>`).join('')}</ul>` : '<p class="sample">Aún no hay instituciones. Crea una y asigna a sus docentes en la columna «Institución» de la tabla.</p>'}
+  </div>`;
+}
+function adminInstCelda(d) {
+  const A = U.adminInst; if (!A) return '<small>—</small>';
+  const m = A.miembros.find(x => x.docente_id === d.id);
+  return `<select data-ainst="${d.id}" aria-label="Institución"><option value="">—</option>${A.instituciones.map(i => `<option value="${i.id}" ${m?.institucion_id === i.id ? 'selected' : ''}>${esc(i.nombre)}</option>`).join('')}</select>
+    ${m ? `<select data-ainstrol="${d.id}" aria-label="Rol en la institución"><option value="docente">Docente</option><option value="coordinador" ${m.rol === 'coordinador' ? 'selected' : ''}>Coordinador/a</option></select>` : ''}`;
+}
+document.addEventListener('change', async ev => {
+  const el = ev.target, d = el.dataset || {}; if (!d.ainst && !d.ainstrol) return;
+  const id = d.ainst || d.ainstrol, A = U.adminInst, m = A.miembros.find(x => x.docente_id === id);
+  const inst = d.ainst ? el.value : m?.institucion_id, rol = d.ainstrol ? el.value : (m?.rol || 'docente');
+  try {
+    await api('/api/admin', { accion: 'inst_asignar', id, institucion_id: inst || null, rol });
+    A.miembros = A.miembros.filter(x => x.docente_id !== id); if (inst) A.miembros.push({ docente_id: id, institucion_id: inst, rol });
+    toast(inst ? 'Institución asignada' : 'Docente quitado de la institución'); vAdmin();
+    if (id === D.perfil.id) cargarInst().then(render);
+  } catch (e) { toast(errorTxt(e)); vAdmin(); }
+});
+document.addEventListener('submit', async ev => {
+  if (ev.target.id !== 'f-ainst') return; ev.preventDefault();
+  try { await api('/api/admin', { accion: 'inst_crear', nombre: $('ai-nombre').value, amie: $('ai-amie').value }); U.adminInst = await api('/api/admin', { accion: 'inst_listar' }); toast('Institución creada'); vAdmin(); }
+  catch (e) { toast(errorTxt(e)); }
+}, true);
 
 // ---------- CALIFICACIONES ----------
 const ORD = ['primer', 'segundo', 'tercer'];
@@ -1955,6 +2315,7 @@ function vNotas() {
     <button type="button" class="pri" data-siee="tri">Copiar notas del ${t}.º trimestre para el SIEE</button>
     <p class="sample">Copia los promedios del trimestre y pégalos en el SIEE con el botón «ZauLink SIEE» de tu navegador: llena, guarda y acepta por ti. <a href="/siee" target="_blank" rel="noopener">Instalar el botón (una sola vez, en computadora)</a></p>
    </div>`}
+   ${bloqueEntrega(c)}
    <p class="sample">Nota mínima: <b>${f2(umbral())}</b> · Aviso automático: <b>${p.alerta_auto ? 'activado' : 'desactivado'}</b>. Puedes cambiarlo en Mi perfil.</p>
   </div>`;
   if (U.pegar) { app.innerHTML = avisoLicencia() + `<div class="notas">${lado}${panelPegar(c, a, ests)}</div>`; $('peg-txt')?.focus(); return; }
@@ -2682,7 +3043,7 @@ document.addEventListener('click', async ev => {
   const b = ev.target.closest('button,a'); if (!b) return;
   const d = b.dataset;
   const armados = ['c-borrar', 't-borrar', 't-reset', 'fmt-base', 'w-quitar'];
-  if (U.armado && !armados.includes(b.id) && !d.dele && !d.delact && !d.delasig && !d.convanular && !d.quitarimp && b.id !== 'gm-desconectar') U.armado = '';
+  if (U.armado && !armados.includes(b.id) && !d.dele && !d.delact && !d.delasig && !d.convanular && !d.quitarimp && !d.iedel && !d.icdel && !d.idquitar && b.id !== 'gm-desconectar') U.armado = '';
   if (b.id === 'salir') { await sb?.auth.signOut(); Object.assign(U, { estId: null, ex: {}, enviados: {}, ultimo: null, admin: null, tab: 'panel' }); colaWa.length = 0; pintarColaWa(); vLogin(); return; }
   if (b.id === 'reintentar') { cargarTodo(); return; }
   if (d.tab) { U.tab = d.tab; U.claveNueva = null; if (d.tab === 'admin') U.admin = null; render(); scrollTo(0, 0); return; }

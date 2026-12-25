@@ -64,6 +64,40 @@ export default async function handler(req, res) {
       return responder(res, 200, { ok: true });
     }
 
+    // ---- Plan Institucional (SQL 19) ----
+    if (b.accion === 'inst_listar') {
+      const [{ data: insts, error }, { data: miembros }] = await Promise.all([
+        admin.from('instituciones').select('*').order('nombre'), admin.from('inst_miembros').select('*')]);
+      if (error) throw error;
+      return responder(res, 200, { ok: true, instituciones: insts || [], miembros: miembros || [] });
+    }
+    if (b.accion === 'inst_crear') {
+      const nombre = String(b.nombre || '').trim().slice(0, 160);
+      if (!nombre) return responder(res, 400, { error: 'Escribe el nombre de la institución' });
+      const { data, error } = await admin.from('instituciones').insert({ nombre, amie: String(b.amie || '').trim().slice(0, 20) }).select().single();
+      if (error) throw error;
+      return responder(res, 200, { ok: true, institucion: data });
+    }
+    if (b.accion === 'inst_asignar') {
+      if (!b.id) return responder(res, 400, { error: 'Falta el docente' });
+      if (!b.institucion_id) {
+        await admin.from('inst_cursos').update({ tutor_id: null }).eq('tutor_id', b.id);
+        await admin.from('cursos').update({ inst_curso_id: null }).eq('docente_id', b.id).not('inst_curso_id', 'is', null);
+        const { error } = await admin.from('inst_miembros').delete().eq('docente_id', b.id);
+        if (error) throw error;
+        return responder(res, 200, { ok: true });
+      }
+      const rol = b.rol === 'coordinador' ? 'coordinador' : 'docente';
+      const { data: antes } = await admin.from('inst_miembros').select('institucion_id').eq('docente_id', b.id).maybeSingle();
+      if (antes && antes.institucion_id !== b.institucion_id) {
+        await admin.from('inst_cursos').update({ tutor_id: null }).eq('tutor_id', b.id);
+        await admin.from('cursos').update({ inst_curso_id: null }).eq('docente_id', b.id).not('inst_curso_id', 'is', null);
+      }
+      const { error } = await admin.from('inst_miembros').upsert({ docente_id: b.id, institucion_id: b.institucion_id, rol }, { onConflict: 'docente_id' });
+      if (error) throw error;
+      return responder(res, 200, { ok: true });
+    }
+
     if (b.accion === 'clave') {
       const password = String(b.password || '');
       if (!b.id || password.length < 8) return responder(res, 400, { error: 'La contraseña debe tener al menos 8 caracteres' });
