@@ -559,3 +559,12 @@ nav .badge,#mas .badge{margin-inline-start:auto}
 details.acc>summary::after{margin-inline-start:auto}
 details.acc>summary:has(.badge)::after{margin-inline-start:6px}
 details.acc>summary h3{min-width:0}
+/* Resumen por estudiante */
+.res-cab{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
+.res-filtros{display:grid;gap:10px;margin:6px 0}
+.res-lista{display:grid;gap:8px}
+.res-n{display:grid;min-width:0}
+.res-n small{color:var(--mute);font-size:13px;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge.neutro{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.rep-chips span.hi{background:light-dark(#fde4e1,#4a1714);color:light-dark(#8f1d14,#ffb4ab)}
+@media (max-width:999px){.res-two>.side{order:2}}

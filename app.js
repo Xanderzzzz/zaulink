@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 77;
+const VERSION = 78;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -833,6 +833,40 @@ function mensajeCompleto(h) {
   if (!x) return '<div class="msg-full"><p class="sample">Cargando…</p></div>';
   return `<div class="msg-full"><div class="sample">${esc(medioTxt(h))} · para ${esc(x.destino || '—')}</div>${x.asunto ? `<b>${esc(x.asunto)}</b>` : ''}<pre>${esc(x.cuerpo || '(sin texto)')}</pre></div>`;
 }
+// Resumen por estudiante: buscador, filtro y acordeón con el detalle de cada uno
+function resPorEstudiante(ests) {
+  const con = ests.filter(e => conteo(e.id)), filtro = U.resFiltro ?? (con.length ? 'con' : 'todos');
+  let lista = U.resEst ? ests.filter(e => e.id === U.resEst) : filtro === 'con' ? con : ests;
+  if (U.resOrden === 'mas') lista = lista.slice().sort((a, b) => conteo(b.id) - conteo(a.id) || a.nombre.localeCompare(b.nombre, 'es'));
+  const nomT = h => tipo(h.tipo_id)?.nombre || h.tipo_nombre || 'Comunicado';
+  const fecha = h => { const d = new Date(h.creado); return `${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)} ${d.getFullYear()}`; };
+  const item = e => {
+    const coms = D.coms.filter(h => h.estudiante_id === e.id), tot = coms.length;
+    const porT = {}; coms.forEach(h => { porT[nomT(h)] = (porT[nomT(h)] || 0) + 1; });
+    const chips = Object.entries(porT).sort((a, b) => b[1] - a[1]);
+    const abierto = U.resAb === e.id || U.resEst === e.id;
+    return `<details class="acc res-est" data-resacc="${e.id}" ${abierto ? 'open' : ''}>
+     <summary class="acc-h"><span class="res-n"><b>${esc(e.nombre)}</b>${chips.length ? `<small>${chips.slice(0, 2).map(([t, n]) => `${n} ${esc(t)}`).join(' · ')}${chips.length > 2 ? ' · …' : ''}</small>` : '<small>Sin novedades</small>'}</span>${tot ? `<span class="badge ${chips.some(([, n]) => n >= 2) ? 'rep' : 'neutro'}">${tot}</span>` : ''}</summary>
+     <div class="acc-b">
+      ${chips.length ? `<div class="rep-chips">${chips.map(([t, n]) => `<span class="${n >= 2 ? 'hi' : ''}"><b>${n}</b> ${esc(t)}</span>`).join('')}</div>
+      <ul class="hist">${coms.slice(0, 15).map(h => `<li><span>${esc(nomT(h))}<br><small>${esc(medioTxt(h))} · ${esc(fecha(h))}</small></span></li>`).join('')}</ul>
+      ${tot > 15 ? `<p class="sample" style="margin:0">Y ${tot - 15} más: están todas en el PDF.</p>` : ''}` : '<p class="sample" style="margin:0">Este estudiante no tiene comunicados registrados.</p>'}
+      <p class="sample" style="margin:0"><b>Representante:</b> ${esc(e.representante || 'sin registrar')}</p>
+      <div class="acciones">${tot ? `<button class="sm pri" data-repest="${e.id}">PDF de novedades</button>` : ''}<button class="sm" data-resnuevo="${e.id}">Nuevo comunicado</button>${modulo('calificaciones') ? `<button class="sm" data-informe="${e.id}">Informe de notas</button>` : ''}</div>
+     </div></details>`;
+  };
+  return `<div class="res-filtros">
+    <label>Estudiante<select id="res-est"><option value="">Todos los estudiantes</option>${ests.map(e => `<option value="${e.id}" ${e.id === U.resEst ? 'selected' : ''}>${esc(e.nombre)}${conteo(e.id) ? ` · ${conteo(e.id)}` : ''}</option>`).join('')}</select></label>
+    ${U.resEst ? '' : `<div class="sub-tabs"><button data-resfiltro="con" aria-pressed="${filtro === 'con'}">Con novedades (${con.length})</button><button data-resfiltro="todos" aria-pressed="${filtro === 'todos'}">Todos (${ests.length})</button><button data-resorden="${U.resOrden === 'mas' ? 'nombre' : 'mas'}" aria-pressed="${U.resOrden === 'mas'}">Más novedades primero</button></div>`}
+   </div>
+   <p class="sample" style="margin:0">Toca un estudiante para ver sus novedades. En rojo, cuando un mismo tipo de comunicado se repite 2 o más veces.</p>
+   <div class="res-lista">${lista.length ? lista.map(item).join('') : '<p class="vacio">Ningún estudiante de este curso tiene comunicados todavía.</p>'}</div>`;
+}
+document.addEventListener('toggle', ev => {
+  const d = ev.target; if (!d.dataset?.resacc) return;
+  if (d.open) { U.resAb = d.dataset.resacc; document.querySelectorAll('details[data-resacc][open]').forEach(o => { if (o !== d) o.open = false; }); }
+  else if (U.resAb === d.dataset.resacc) U.resAb = null;
+}, true);
 function vResumen() {
   const c = curso(U.resCurso);
   const ests = c ? estDe(c.id) : [];
@@ -841,21 +875,22 @@ function vResumen() {
   const lista = D.coms.filter(h => !c || h.curso_id === c.id).slice(0, 80);
   const hist = lista.map(h => { const d = new Date(h.creado); return `<li><span>${esc(nomE(h.estudiante_id))}<br><small>${esc(tipo(h.tipo_id)?.nombre || h.tipo_nombre || 'Comunicado')} · ${h.canal === 'whatsapp' ? 'WhatsApp' : 'Correo'} · ${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)} ${d.getFullYear()}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</small></span><span class="hist-btns"><button class="sm" data-vermsg="${h.id}">${U.abiertos?.[h.id] ? 'Ocultar' : 'Ver mensaje'}</button><button class="sm" data-delh="${h.id}">Quitar</button></span>${U.abiertos?.[h.id] ? mensajeCompleto(h) : ''}</li>`; }).join('');
   const totCurso = D.coms.filter(h => !c || h.curso_id === c.id).length;
-  app.innerHTML = avisoLicencia() + `<div class="two">
+  app.innerHTML = avisoLicencia() + `<div class="two res-two">
   <div class="panel side"><h2>Resumen</h2>
    <label>Curso / paralelo<select id="res-curso">${D.cursos.map(x => `<option value="${x.id}" ${x.id === U.resCurso ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
    <p style="margin:0;font-size:40px;font-family:'Space Grotesk';font-weight:700;line-height:1">${totCurso}</p>
-   <p style="margin:0">comunicados registrados en este curso. En verde, los casos repetidos (2 o más del mismo tipo).</p>
+   <p style="margin:0">comunicados registrados en este curso.</p>
    <div class="grid1" style="margin-top:8px">
     <b class="lbl">Reporte en PDF</b>
     <div class="row"><label style="flex:1 1 130px">Desde<input type="date" id="rep-desde" value="${esc(U.repDesde || '')}"></label><label style="flex:1 1 130px">Hasta<input type="date" id="rep-hasta" value="${esc(U.repHasta || '')}"></label></div>
     <button class="pri" id="rep-todos">PDF de cada estudiante (uno por página)${modulo('reportes') ? '' : ' ' + CANDADO}</button>
     <button id="rep-generar">PDF general del curso</button>
     <label class="check"><input type="checkbox" id="rep-textos" ${U.repTextos ? 'checked' : ''}> Incluir el texto completo de cada mensaje (respaldo)</label>
-    <p class="sample">Deja las fechas vacías para incluir todo. Para un solo estudiante, toca «PDF» en su fila.</p>
+    <p class="sample">Deja las fechas vacías para incluir todo. Para un solo estudiante, ábrelo en la lista y toca «PDF de novedades».</p>
    </div></div>
-  <div class="panel"><h2>Novedades por estudiante</h2>
-   <div class="scroll"><table class="res"><thead><tr><th>Estudiante</th>${D.tipos.map(t => `<th>${esc(t.nombre)}</th>`).join('')}<th>Total</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="${D.tipos.length + 3}" class="vacio">Sin estudiantes.</td></tr>`}</tbody></table></div>
+  <div class="panel"><div class="res-cab"><h2>Novedades por estudiante</h2>
+    <div class="sub-tabs"><button data-resvista="lista" aria-pressed="${U.resVista !== 'tabla'}">Por estudiante</button><button data-resvista="tabla" aria-pressed="${U.resVista === 'tabla'}">Tabla</button></div></div>
+   ${U.resVista === 'tabla' ? `<div class="scroll"><table class="res"><thead><tr><th>Estudiante</th>${D.tipos.map(t => `<th>${esc(t.nombre)}</th>`).join('')}<th>Total</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="${D.tipos.length + 3}" class="vacio">Sin estudiantes.</td></tr>`}</tbody></table></div>` : resPorEstudiante(ests)}
    <h2 style="margin-top:12px">Historial reciente</h2>
    ${hist ? `<ul class="hist">${hist}</ul>` : '<p class="vacio">Todavía no hay comunicados registrados.</p>'}
   </div></div>`;
@@ -3199,6 +3234,10 @@ document.addEventListener('click', async ev => {
   if (d.tab) { U.tab = d.tab; U.claveNueva = null; if (d.tab === 'admin') U.admin = null; render(); scrollTo(0, 0); return; }
 
   // Panel
+  if (d.resvista) { U.resVista = d.resvista; vResumen(); return; }
+  if (d.resfiltro) { U.resFiltro = d.resfiltro; vResumen(); return; }
+  if (d.resorden) { U.resOrden = d.resorden; vResumen(); return; }
+  if (d.resnuevo) { const e = estudiante(d.resnuevo); U.tab = 'panel'; U.cursoId = e.curso_id; U.estId = e.id; U.ultimo = null; render(); scrollTo(0, 0); return; }
   if (d.cursel) { U.cursoId = d.cursel; U.estId = null; U.ultimo = null; vPanel(); return; }
   if (d.send) { enviarCorreo(tipo(d.send)); return; }
   if (d.altri) { U.alTri = Number(d.altri); vPanel(); return; }
@@ -3591,7 +3630,8 @@ document.addEventListener('change', async ev => {
   }
   if (el.dataset.k && el.dataset.t) { exDe(el.dataset.t)[el.dataset.k] = el.value; vPanel(); return; }
   if (id === 'rep-textos') { U.repTextos = el.checked; return; }
-  if (id === 'res-curso') { U.resCurso = el.value; vResumen(); return; }
+  if (id === 'res-curso') { U.resCurso = el.value; U.resEst = null; U.resAb = null; vResumen(); return; }
+  if (id === 'res-est') { U.resEst = el.value || null; U.resAb = el.value || null; vResumen(); return; }
   if (id === 'n-asig') { U.nAsig = el.value; U.mejAbierta = null; vNotas(); return; }
   if (id === 'w-archivo' && el.files?.[0]) {
     toast('Revisando tu Word…');
