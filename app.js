@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 76;
+const VERSION = 77;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -698,6 +698,13 @@ function mensaje(t) {
     wa: tel ? `https://wa.me/${tel}?text=${encodeURIComponent(waTxt)}` : '', waTxt };
 }
 
+// Comunicados en acordeón: se abre uno a la vez y queda abierto aunque cambie el estudiante
+const accAb = (id, forzar) => (U.accAbierto === id || forzar) ? 'open' : '';
+document.addEventListener('toggle', ev => {
+  const d = ev.target; if (!d.dataset?.acc) return;
+  if (d.open) { U.accAbierto = d.dataset.acc; document.querySelectorAll('details[data-acc][open]').forEach(o => { if (o !== d) o.open = false; }); }
+  else if (U.accAbierto === d.dataset.acc) U.accAbierto = null;
+}, true);
 function fila(t, e) {
   const x = exDe(t.id), f = e ? faltantes(t) : [], M = e ? mensaje(t) : null, ok = e && !f.length && licenciaOk(), n = e ? conteo(e.id, t.id) : 0;
   const campos = camposDe(t).filter(k => k !== 'asignatura').map(k => {
@@ -713,8 +720,8 @@ function fila(t, e) {
   else if (!M.correo) nota = 'Sin correo registrado: solo WhatsApp.';
   else if (!M.tel) nota = 'Sin teléfono registrado: solo correo.';
   const enviando = U.enviando === t.id, hecho = U.ultimo === t.id && e;
-  return `<article class="acc ${hecho ? 'hecho' : ''}">
-   <div class="acc-h"><h3>${esc(t.nombre)}</h3>${n ? `<span class="badge">${n} registrado${n > 1 ? 's' : ''}</span>` : ''}</div>
+  return `<details class="acc ${hecho ? 'hecho' : ''}" data-acc="${t.id}" ${accAb(t.id, hecho || enviando)}>
+   <summary class="acc-h"><h3>${esc(t.nombre)}</h3>${n ? `<span class="badge">${n} registrado${n > 1 ? 's' : ''}</span>` : ''}</summary><div class="acc-b">
    ${campos ? `<div class="flds">${campos}</div>` : ''}
    <div class="acciones">
     <button class="pri" data-send="${t.id}" ${ok && M.correo && !enviando ? '' : 'disabled'}>${enviando ? 'Enviando…' : 'Enviar correo'}</button>
@@ -726,7 +733,7 @@ function fila(t, e) {
    ${hecho ? `<p class="okmsg">✓ ${esc(U.ultimoTxt || 'Listo.')}</p>` : ''}
    ${nota ? `<p class="nota">${esc(nota)}</p>` : ''}
    ${U.ver === t.id && e ? `<pre class="prev">${esc(M.asunto + '\n\n' + M.cuerpo)}</pre>${M.waTxt !== M.cuerpo ? `<p class="sample">Por WhatsApp se agrega al final el enlace de descarga de la citación (válido ${DIAS_ENLACE} días).</p>` : ''}` : ''}
-  </article>`;
+  </div></details>`;
 }
 
 // Tarjeta del aviso de bajo rendimiento en Comunicados (usa las notas del estudiante)
@@ -742,8 +749,8 @@ function filaAlertaNotas(e) {
   else if (!r) nota = `No tiene notas en ${asignatura(aId)?.nombre || 'esta asignatura'} en el ${t}.º trimestre.`;
   else if (!M.correo && !M.tel) nota = 'Este representante no tiene correo ni teléfono.';
   const ok = e && aId && r && licenciaOk(), al = e && aId ? alertaDe(e.id, aId, t) : null;
-  return `<article class="acc ${U.ultimo === 'alerta' && e ? 'hecho' : ''}">
-   <div class="acc-h"><h3>${esc(tp.nombre)}</h3>${al ? `<span class="badge">ya enviado</span>` : ''}</div>
+  return `<details class="acc ${U.ultimo === 'alerta' && e ? 'hecho' : ''}" data-acc="alerta" ${accAb('alerta', (U.ultimo === 'alerta' && e) || U.enviando === 'alerta')}>
+   <summary class="acc-h"><h3>${esc(tp.nombre)}</h3>${al ? `<span class="badge">ya enviado</span>` : ''}</summary><div class="acc-b">
    <div class="flds"><div class="fld wide"><b>Trimestre</b><div class="quick">${[1, 2, 3].map(n => `<button data-altri="${n}" aria-pressed="${n === t}">${n}.º</button>`).join('')}</div></div></div>
    ${r ? `<p style="margin:0">Promedio: <b class="${r.p < umbral() ? 'bajo' : ''}">${f2(r.p)}</b> de 10 (${r.n} nota${r.n > 1 ? 's' : ''})${r.p >= umbral() ? ' · <span class="sample">No está bajo la nota mínima, pero puedes enviarlo igual.</span>' : ''}</p>` : ''}
    <div class="acciones">
@@ -754,7 +761,7 @@ function filaAlertaNotas(e) {
    ${U.ultimo === 'alerta' && e ? `<p class="okmsg">✓ ${esc(U.ultimoTxt || 'Listo.')}</p>` : ''}
    ${nota ? `<p class="nota">${esc(nota)}</p>` : ''}
    ${U.ver === 'alerta' && M && r ? `<pre class="prev">${esc(M.asunto + '\n\n' + M.cuerpo)}</pre>` : ''}
-  </article>`;
+  </div></details>`;
 }
 
 function vPanel() {
