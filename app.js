@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 75;
+const VERSION = 76;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -2445,7 +2445,7 @@ function vNotas() {
    ${acts.length ? `<div class="scroll cuadro"><table class="tnotas"><thead><tr><th class="fijo" rowspan="2">Estudiante</th>${fila1}<th class="calc" rowspan="2">Nota trimestre</th><th class="calc" rowspan="2">Escala</th><th rowspan="2"></th></tr><tr>${fila2}</tr></thead><tbody>
    ${ests.map(e => `<tr data-fila="${e.id}"><td class="fijo">${esc(e.nombre)}</td>${grupos.map(([k, v]) => v.map(x => celda(x, e)).join('') + `<td class="calc" data-${pcol(k)}="${e.id}"></td>`).join('')}${conF ? `<td class="calc" data-pf="${e.id}"></td>` : ''}<td class="calc fuerte" data-pt="${e.id}"></td><td class="calc letra" data-pl="${e.id}"></td><td><button class="sm" data-informe="${e.id}">Informe</button></td></tr>`).join('')}
    </tbody></table></div>
-   <p class="sample">Escribe la nota y pasa a la siguiente con Enter. Se guarda sola. Promedios truncados a dos decimales, sin redondeo. En rojo, los menores a ${f2(umbral())}.</p>
+   <p class="sample">Escribe la nota y pasa a la siguiente con Enter. Se guarda sola. <b>Desde tu Excel:</b> copia la columna de notas (o varias columnas) y pégala en la casilla del primer estudiante; se reparte hacia abajo sola. Promedios truncados a dos decimales, sin redondeo. En rojo, los menores a ${f2(umbral())}.</p>
    <p class="sample">${refModo() === 'insumo' ? `<b>Refuerzo pedagógico por insumo</b>: con «+ Refuerzo» bajo una lección, tarea o taller se agrega su columna de refuerzo; esa nota se promedia con la del insumo${niv === 'media' ? ', hasta 7,00' : ''}. Llénala solo a quienes rindieron el refuerzo. (Se cambia en Mi perfil.)` : `<b>Refuerzo pedagógico</b> (Anexo 13): con «+ Refuerzo pedagógico» se agrega al parcial una columna más; la nota de refuerzo se promedia con las notas <b>menores a 7,00</b> del parcial${niv === 'media' ? ' (ese resultado llega hasta 7,00, marcado con ↓)' : ''} y luego con las demás notas del parcial. Llénala solo a quienes rindieron el refuerzo.`}<br>El botón <b>+</b> junto a la nota del examen registra la <b>mejora directa</b> (7,00 a 8,99, tope 9,00) o la <b>mejora con refuerzo pedagógico</b> (hasta 6,99, tope 7,00). El proyecto interdisciplinar no tiene mejora.</p>`
    : ests.some(e => notaImp(c, a, t, e.id) != null) ? '' : `<p class="vacio">Aún no hay insumos en este trimestre. Si ya tienes la nota final del trimestre en tu Excel, toca <b>Pegar notas trimestrales desde mi Excel</b>. Si no, agrega el primer insumo a la izquierda: elige <b>Primer parcial</b>, <b>Segundo parcial</b> o <b>Sumativas del período</b> y escribe su nombre (por ejemplo, «Lección 1»).</p>`}
   </div>
@@ -2825,6 +2825,41 @@ async function guardarNota(el) {
   pintarFila(estId); pintarRiesgo();
   programarAlerta(estId, U.nAsig, U.nTri);
 }
+// Pegar desde Excel una columna (o un bloque) de notas: se reparte hacia abajo por estudiante
+// y hacia la derecha por insumo, empezando en la casilla donde se pega.
+async function pegarNotas(el, texto) {
+  const lineas = String(texto).replace(/\r/g, '').replace(/\n+$/, '').split('\n').map(l => l.split('\t'));
+  const filas = [...el.closest('tbody').querySelectorAll('tr[data-fila]')];
+  const fi = filas.indexOf(el.closest('tr')), cols0 = [...filas[fi].querySelectorAll('input.nota')], ci = cols0.indexOf(el);
+  const c = U.nCurso, cambios = [], malas = [];
+  lineas.forEach((cel, k) => {
+    const tr = filas[fi + k]; if (!tr) return;
+    const ins = [...tr.querySelectorAll('input.nota')];
+    cel.forEach((v, t) => {
+      const inp = ins[ci + t]; if (!inp) return;
+      const txt = v.trim().replace(/\s/g, '').replace(',', '.'); if (txt === '') return;
+      const n = Number(txt);
+      if (!isFinite(n) || n < 0 || n > 10) { malas.push(inp); return; }
+      inp.value = f2(n); cambios.push({ inp, fila: { actividad_id: inp.dataset.act, estudiante_id: inp.dataset.est, nota: r2(n) } });
+    });
+  });
+  const sobran = Math.max(0, lineas.length - (filas.length - fi));
+  malas.forEach(i => marcar(i, false));
+  if (!cambios.length) { toast(malas.length ? 'Las notas pegadas deben estar entre 0 y 10' : 'No había notas para pegar'); return; }
+  try {
+    for (let i = 0; i < cambios.length; i += 300) await q(sb.from('calificaciones').upsert(cambios.slice(i, i + 300).map(x => x.fila), { onConflict: 'actividad_id,estudiante_id' }));
+  } catch (e) { toast(errorTxt(e)); cambios.forEach(({ inp }) => { const a = nota(c, inp.dataset.act, inp.dataset.est); inp.value = f2(a); marcar(inp, false); }); return; }
+  const ests = new Set();
+  cambios.forEach(({ inp, fila }) => { D.notas[c].set(fila.actividad_id + '|' + fila.estudiante_id, fila.nota); marcar(inp, true); ests.add(fila.estudiante_id); });
+  ests.forEach(id => { pintarFila(id); programarAlerta(id, U.nAsig, U.nTri); }); pintarRiesgo();
+  toast(`Se pegaron ${cambios.length} nota${cambios.length > 1 ? 's' : ''}${malas.length ? ` · ${malas.length} fuera de 0 a 10 (en rojo)` : ''}${sobran ? ` · sobraron ${sobran} fila${sobran > 1 ? 's' : ''}: revisa que el orden de estudiantes sea el mismo` : ''}`);
+}
+document.addEventListener('paste', ev => {
+  const el = ev.target; if (!el.classList?.contains('nota') || !el.dataset.act) return;
+  const t = ev.clipboardData?.getData('text/plain') || '';
+  if (!/[\n\t]/.test(t.replace(/\r?\n$/, ''))) { if (/\n$/.test(t)) { ev.preventDefault(); el.value = t.trim(); guardarNota(el); } return; }
+  ev.preventDefault(); pegarNotas(el, t);
+});
 function marcar(el, ok) { el.style.borderColor = ok ? '#1fbf6b' : '#e5484d'; setTimeout(() => el.style.borderColor = '', 900); }
 
 // ---------- INFORME POR ESTUDIANTE ----------
