@@ -96,7 +96,7 @@ function leerNomina(filas) {
 let CONTACTO = null, LIMITES = null, GMAIL_CONFIG = false, BETA = false;
 let sb = null, sesion = null;
 const D = { word: null, perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [], actividades: [], alertas: [], notas: {}, mej: {}, sup: {}, ntri: {}, citas: [] };
-const U = { plTab: 'comunicados', fmt: null, fmtCambios: false, fmtFoco: 'intro', nCurso: null, nAsig: null, nTri: 1, infEst: null, infVolver: null, infObs: {}, tab: 'panel', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
+const U = { plTab: 'comunicados', fmt: null, fmtCambios: false, fmtFoco: 'intro', nCurso: null, nAsig: null, nTri: 1, infEst: null, infVolver: null, infObs: {}, tab: 'hoy', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
 
 const curso = id => D.cursos.find(c => c.id === id);
 const tipo = id => D.tipos.find(t => t.id === id);
@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 74;
+const VERSION = 75;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -259,7 +259,7 @@ async function cargarTodo(silencioso) {
     U.resCurso = curso(U.resCurso) ? U.resCurso : cursos[0]?.id || null;
     U.tipoEd = tipo(U.tipoEd) ? U.tipoEd : tipos[0]?.id || null;
     if (!D.asignaturas.some(a => a.nombre === U.asig)) U.asig = '';
-    if (!cursos.length && U.tab === 'panel') U.tab = 'cursos';
+    if (!cursos.length && ['panel', 'hoy'].includes(U.tab)) U.tab = 'cursos';
     render();
   } catch (e) {
     if (silencioso) return;
@@ -293,15 +293,116 @@ function vLogin() {
 }
 
 // ---------- navegación ----------
-const TABS = [['perfil', 'Mi perfil'], ['cursos', 'Cursos y estudiantes'], ['plantillas', 'Plantillas'], ['panel', 'Comunicados'], ['atencion', 'Atención a padres'], ['notas', 'Calificaciones'], ['resumen', 'Resumen']];
+const TABS = [['hoy', 'Hoy'], ['panel', 'Comunicados'], ['notas', 'Calificaciones'], ['atencion', 'Atención a padres'], ['cursos', 'Cursos y estudiantes'], ['plantillas', 'Plantillas'], ['resumen', 'Resumen']];
+// Íconos de línea (mismo trazo, color del texto)
+const ICO = {
+  hoy: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9.5Z"/>',
+  panel: '<path d="M4 5h16v11H8l-4 4V5Z"/>',
+  notas: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  atencion: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  cursos: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 5.5a3 3 0 0 1 0 5.8M18.5 14.8c1.6.8 2.6 2.5 3 5.2"/>',
+  plantillas: '<path d="M6 3h9l4 4v14H6V3Z"/><path d="M14 3v5h5"/>',
+  resumen: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  inst: '<path d="M3 21V8l9-5 9 5v13"/><path d="M9 21v-6h6v6"/>',
+  admin: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/><path d="M19 3v4M17 5h4"/>',
+  perfil: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+  salir: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
+  mas: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/>',
+  alerta: '<path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 10v4.5M12 17.5v.01"/>',
+  mas1: '<path d="M12 5v14M5 12h14"/>',
+  bajar: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 19h16"/>',
+  impr: '<path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z"/>',
+  flecha: '<path d="M4 12h12M12 6l6 6-6 6"/>',
+};
+const ico = (k, t = 20) => `<svg class="ic" width="${t}" height="${t}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k] || ''}</svg>`;
+const TAB_DE = { informe: 'notas', reporte: 'resumen' };
+const NAV_MOV = [['hoy', 'Hoy'], ['panel', 'Comunicados'], ['notas', 'Notas'], ['atencion', 'Padres']];
 function render() {
   $('cab').hidden = false;
   app.classList.remove('full');
   $('quien').textContent = (D.perfil.nombre || D.perfil.email || '') + (esAdmin() ? ' · administrador' : '');
-  const tabs = [...TABS, ...(D.inst ? [['inst', 'Institución']] : []), ...(esAdmin() ? [['admin', 'Docentes']] : [])];
-  $('nav').innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}" aria-current="${U.tab === k}">${l}${k === 'notas' && !modulo('calificaciones') ? ' ' + CANDADO : ''}${k === 'atencion' && citasPorMarcar().length ? ` <span class="badge">${citasPorMarcar().length}</span>` : ''}</button>`).join('') + '<button id="salir">Salir</button>';
-  ({ panel: vPanel, notas: vNotas, informe: vInforme, reporte: vReporte, resumen: vResumen, atencion: vAtencion, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin, inst: vInst }[U.tab] || vPanel)();
+  const tabs = [...TABS.slice(0, 6), ...(D.inst ? [['inst', 'Institución']] : []), TABS[6], ...(esAdmin() ? [['admin', 'Docentes']] : [])];
+  const act = TAB_DE[U.tab] || U.tab, nCitas = citasPorMarcar().length;
+  const extra = k => `${k === 'notas' && !modulo('calificaciones') ? ' ' + CANDADO : ''}${k === 'atencion' && nCitas ? `<span class="badge">${nCitas}</span>` : ''}`;
+  const boton = ([k, l]) => `<button data-tab="${k}" aria-current="${act === k}">${ico(k)}<span class="nl">${l}</span>${extra(k)}</button>`;
+  $('nav').innerHTML = tabs.map(boton).join('') + `<div class="nav-pie">${boton(['perfil', 'Mi perfil'])}<button id="salir">${ico('salir')}<span class="nl">Salir</span></button></div>`;
+  // Celular: barra fija abajo con lo más usado y «Más» para el resto
+  const enMas = [...tabs.filter(([k]) => !NAV_MOV.some(([m]) => m === k)), ['perfil', 'Mi perfil']];
+  const nm = $('navmov');
+  if (nm) nm.innerHTML = NAV_MOV.map(([k, l]) => `<button data-tab="${k}" aria-current="${act === k}"><span class="ico">${ico(k, 22)}${k === 'atencion' && nCitas ? `<span class="badge">${nCitas}</span>` : ''}</span>${l}</button>`).join('')
+    + `<button id="mas-abrir" aria-current="${enMas.some(([k]) => k === act)}" aria-expanded="${!!U.mas}"><span class="ico">${ico('mas', 22)}</span>Más</button>`;
+  const ms = $('mas');
+  if (ms) { ms.hidden = !U.mas; ms.innerHTML = `<div class="mas-fondo" data-mascerrar="1"></div><div class="mas-hoja" role="dialog" aria-label="Más secciones">${enMas.map(([k, l]) => `<button data-tab="${k}" aria-current="${act === k}">${ico(k)}<span>${l}</span>${extra(k)}</button>`).join('')}<button id="salir">${ico('salir')}<span>Salir</span></button></div>`; }
+  const ini = (D.perfil.nombre || D.perfil.email || '?').replace(/^(lic|msc|mgs?|ing|dra?|prof)\.?\s+/i, '').split(/\s+/).slice(0, 2).map(x => x[0] || '').join('').toUpperCase();
+  if ($('btn-perfil')) $('btn-perfil').textContent = ini;
+  U.mas = false; if ($('mas')) $('mas').hidden = true;
+  ({ hoy: vHoy, panel: vPanel, notas: vNotas, informe: vInforme, reporte: vReporte, resumen: vResumen, atencion: vAtencion, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin, inst: vInst }[U.tab] || vPanel)();
   programarGuia();
+}
+
+// ---------- HOY: lo primero que ve el docente al entrar ----------
+function riesgoHoy() {
+  if (!modulo('calificaciones')) return null;
+  const faltan = D.cursos.filter(c => !D.notas[c.id]);
+  if (faltan.length) {
+    if (!U.hoyCargando) { U.hoyCargando = true; Promise.all(faltan.map(c => cargarNotas(c.id).catch(() => {}))).then(() => { U.hoyCargando = false; if (U.tab === 'hoy') vHoy(); }); }
+    return undefined;
+  }
+  const ests = new Set(), cursos = new Set();
+  for (const c of D.cursos) {
+    const tmax = Math.max(0, ...D.actividades.filter(x => x.curso_id === c.id).map(x => x.trimestre || 0));
+    if (!tmax) continue;
+    for (const x of enRiesgo(c.id, tmax)) { ests.add(x.e.id); cursos.add(c.id); }
+  }
+  return { n: ests.size, cursos: cursos.size };
+}
+function vHoy() {
+  const h = new Date(), hoy = hoyISO(), nombre = (D.perfil.nombre || '').replace(/^(lic|msc|mgs?|ing|dra?|prof)\.?\s+/i, '').split(/\s+/)[0];
+  const saludo = h.getHours() < 12 ? 'Buenos días' : h.getHours() < 19 ? 'Buenas tardes' : 'Buenas noches';
+  const citas = D.citasOk ? D.citas.filter(c => c.fecha === hoy && estudiante(c.estudiante_id)).sort(ordenCita) : [];
+  const porMarcar = citasPorMarcar().filter(c => c.fecha < hoy);
+  const sinConf = (D.convs || []).filter(v => 'recibido_en' in v && v.token && !v.recibido_en && (!v.fecha_reunion || v.fecha_reunion >= hoy));
+  const porImprimir = convPendientes();
+  const mes = iso(h).slice(0, 7), comsMes = D.coms.filter(c => String(c.creado).slice(0, 7) === mes);
+  const riesgo = riesgoHoy();
+  const sinEntregar = D.inst ? [...new Map(D.cursos.filter(c => c.inst_curso_id && !D.misEntregas[c.inst_curso_id]).map(c => [c.inst_curso_id, icurso(c.inst_curso_id)?.nombre || c.nombre])).values()] : [];
+  const pend = [
+    ...sinEntregar.map(n => ['rojo', `Entregar tus notas al tutor de <b>${esc(n)}</b>`, 'notas']),
+    porMarcar.length && ['naranja', `Marcar la asistencia de ${porMarcar.length} cita${porMarcar.length > 1 ? 's' : ''} pasada${porMarcar.length > 1 ? 's' : ''}`, 'atencion'],
+    riesgo?.n && ['rojo', `Revisar ${riesgo.n} estudiante${riesgo.n > 1 ? 's' : ''} con promedio bajo ${f2(umbral())}`, 'notas'],
+    porImprimir.length && ['verde', `Imprimir ${porImprimir.length} convocatoria${porImprimir.length > 1 ? 's' : ''} nueva${porImprimir.length > 1 ? 's' : ''}`, 'convir'],
+    !D.cursos.length && ['naranja', 'Crea tu primer curso y agrega a tus estudiantes', 'cursos'],
+  ].filter(Boolean);
+  const recep = c => { const v = convDeCita(c); return v?.recibido_en ? '<span class="hoy-ok">✓ Recibió</span>' : v?.token && 'recibido_en' in v ? '<span class="hoy-sin">Sin confirmar</span>' : ''; };
+  const tarjeta = (cls, tit, num, sub, tab) => `<button class="hoy-t ${cls}" data-${tab === 'convir' ? 'convir' : 'tab'}="${tab === 'convir' ? '1' : tab}"><span class="hoy-tt">${tit}</span><span class="hoy-n">${num}</span><span class="hoy-s">${sub}</span></button>`;
+  const accesos = [
+    ['mas1', 'Nuevo comunicado', 'Correo y WhatsApp', 'data-tab="panel"'],
+    modulo('calificaciones') && ['notas', 'Calificaciones', 'Insumos, Excel y SIEE', 'data-tab="notas"'],
+    porImprimir.length && ['impr', 'Imprimir convocatorias', `${porImprimir.length} por imprimir`, 'data-convir="1"'],
+    D.inst && verConsolidado() && ['inst', 'Consolidado del tutor', 'Plan Institucional', 'data-tab="inst"'],
+    ['atencion', 'Atención a padres', 'Citas y registro', 'data-tab="atencion"'],
+  ].filter(Boolean).slice(0, 4);
+  app.innerHTML = avisoLicencia() + `<div class="hoy">
+  <div class="hoy-cab"><div><span class="hoy-fecha">${DIAS[h.getDay()]} ${h.getDate()} de ${MESES[h.getMonth()]}</span><h1>${nombre ? `${saludo}, ${esc(nombre)}` : 'Hoy'}</h1></div>
+   <button class="pri hoy-nuevo" data-tab="panel">${ico('mas1', 18)}Nuevo comunicado</button></div>
+  <div class="hoy-tarjetas">
+   ${tarjeta('negra', 'Te visitan hoy', citas.length, citas.length ? citas.map(c => esc(c.hora || '')).filter(Boolean).join(' · ') || 'hoy' : 'Sin citas para hoy', 'atencion')}
+   ${riesgo === null ? '' : tarjeta(riesgo?.n ? 'riesgo' : '', 'Estudiantes en riesgo', riesgo === undefined ? '…' : riesgo.n, riesgo === undefined ? 'Calculando…' : riesgo.n ? `en ${riesgo.cursos} curso${riesgo.cursos > 1 ? 's' : ''}` : 'Ninguno bajo ' + f2(umbral()), 'notas')}
+   ${(D.convs || []).some(v => 'recibido_en' in v) ? tarjeta('', 'Convocatorias sin confirmar', sinConf.length, sinConf.length ? 'el representante aún no confirma' : 'Todas confirmadas', 'atencion') : ''}
+   ${tarjeta('', 'Comunicados este mes', comsMes.length, `${comsMes.filter(c => c.canal === 'whatsapp').length} por WhatsApp · ${comsMes.filter(c => c.canal === 'correo').length} por correo`, 'resumen')}
+  </div>
+  <div class="hoy-medio">
+   <section class="panel"><h2>Citas de hoy</h2>
+    ${citas.length ? citas.map(c => { const e = estudiante(c.estudiante_id); return `<div class="hoy-cita"><b>${esc(c.hora || '—')}</b><div><span class="hoy-quien">Representante de ${esc(e?.nombre || '')}</span><small>${esc(curso(e?.curso_id)?.nombre || '')}${c.motivo ? ' · ' + esc(c.motivo) : ''}</small></div>${recep(c)}</div>`; }).join('') : '<p class="sample" style="margin:0">Hoy no tienes citas con representantes.</p>'}
+    <button class="sm" data-tab="atencion" style="justify-self:start">Ir a Atención a padres</button>
+   </section>
+   <section class="panel"><h2>Pendientes</h2>
+    ${pend.length ? pend.map(([c, t, tab]) => `<button class="hoy-pend" ${tab === 'convir' ? 'data-convir="1"' : `data-tab="${tab}"`}><span class="punto ${c}"></span><span>${t}</span></button>`).join('') : '<p class="sample" style="margin:0">✓ Todo al día.</p>'}
+   </section>
+  </div>
+  <section class="hoy-accesos"><h2>Accesos rápidos</h2><div>${accesos.map(([i, t, s2, attr]) => `<button class="hoy-acc" ${attr}><span class="hoy-ai">${ico(i)}</span><span><b>${t}</b><small>${s2}</small></span></button>`).join('')}</div></section>
+  </div>`;
 }
 
 // ---------- GUÍAS DE USO (aparecen la primera vez en cada pestaña; «?» las repite) ----------
@@ -372,6 +473,7 @@ function dibujarGuia(G, sinLuz) {
   const paso = G.pasos[G.i], el = sinLuz ? null : paso.sel();
   if (!el && !sinLuz) { if (G.i < G.pasos.length - 1) { G.i++; return pintarGuia(); } return cerrarGuia(); }
   // Algunas versiones de WebView (app de Android) no aceptan todas las opciones de scrollIntoView
+  for (let d = el?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
   if (el) try { el.scrollIntoView({ block: 'center' }); } catch { try { el.scrollIntoView(); } catch {} }
   const r = el ? el.getBoundingClientRect() : { left: innerWidth / 2, top: innerHeight / 3, width: 0, height: 0 }, pad = 8, movil = innerWidth < 640;
   let caja = $('guia');
@@ -1075,6 +1177,10 @@ async function vAdmin() {
   </div></div>${adminInstPanel()}`;
 }
 
+// Herramientas de Calificaciones: cada grupo recuerda si quedó abierto
+const herrAb = (k, porDefecto) => (U.herr && k in U.herr ? U.herr[k] : porDefecto) ? 'open' : '';
+document.addEventListener('toggle', ev => { const d = ev.target; if (d.dataset?.herr) { U.herr = U.herr || {}; U.herr[d.dataset.herr] = d.open; } }, true);
+
 // ---------- PLAN INSTITUCIONAL (SQL 19): cursos y nómina de la institución, tutores y consolidado ----------
 // Cada docente conserva sus cursos y los vincula al curso de la institución (o lo trae ya hecho).
 // El docente entrega al tutor sus notas ya calculadas; el tutor ve el consolidado y registra el comportamiento.
@@ -1304,11 +1410,11 @@ async function excelConsolidado() {
 function bloqueEntrega(c) {
   const cu = curso(c); if (!D.inst || !cu?.inst_curso_id) return '';
   const ic = icurso(cu.inst_curso_id), sin = estDe(c).filter(e => !e.inst_est_id).length;
-  return `<div class="grid1">
-    <b class="lbl">Plan Institucional</b>
+  const pend = !D.misEntregas[cu.inst_curso_id];
+  return `<details data-herr="tutor" ${herrAb('tutor', false)}><summary>${ico('flecha')}Entregar al tutor${pend ? '<span class="pill">Pendiente</span>' : ''}</summary><div class="herr-c">
     <button type="button" class="pri" id="n-entregar">Entregar notas al tutor de ${esc(ic?.nombre || '')}</button>
     <p class="sample">Envía al tutor/a (${esc(miembro(ic?.tutor_id)?.nombre || 'sin asignar')}) los promedios de los tres trimestres, el anual y el supletorio de todas tus asignaturas de este curso. Puedes volver a entregarlas cuando cambien.${D.misEntregas[cu.inst_curso_id] ? ` Última entrega: <b>${esc(fechaHoraLocal(D.misEntregas[cu.inst_curso_id]))}</b>.` : ''}${sin ? ` <b>${sin} estudiante(s) sin enlazar</b> no se entregan: revísalos en Institución › Mis cursos.` : ''}</p>
-   </div>`;
+   </div></details>`;
 }
 async function entregarNotas(c) {
   const cu = curso(c); if (!cu?.inst_curso_id) return;
@@ -1327,6 +1433,8 @@ async function entregarNotas(c) {
   toast(`Notas entregadas al tutor: ${new Set(filas.map(f => f.inst_est_id)).size} estudiantes, ${nAs} asignatura(s)`);
 }
 
+document.addEventListener('click', ev => { if (ev.target.closest('[data-mascerrar]')) { U.mas = false; $('mas').hidden = true; $('mas-abrir')?.setAttribute('aria-expanded', 'false'); } });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && U.mas) { U.mas = false; $('mas').hidden = true; $('mas-abrir')?.focus(); } });
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('button'); if (!b || !D.perfil) return;
   const d = b.dataset;
@@ -2294,28 +2402,27 @@ function vNotas() {
    <p class="sample">Básica Media, Básica Superior y Bachillerato. Nota del trimestre: formativa ${r2(pesoF() * 100)} % (primer y segundo parcial) y sumativa ${r2(100 - pesoF() * 100)} % (evaluaciones sumativas del período académico).</p>
    <label>Asignatura / módulo<select id="n-asig">${D.asignaturas.map(x => `<option value="${x.id}" ${x.id === a ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
    <div><b class="lbl">Trimestre</b><div class="cursos">${[1, 2, 3].map(n => `<button data-ntri="${n}" aria-pressed="${n === t}">${n}.º</button>`).join('')}<button data-ntri="A" aria-pressed="${anual}">Año y supletorio</button></div></div>
-   <button type="button" data-pegar="1" ${U.pegar ? 'aria-pressed="true"' : ''}>Pegar notas trimestrales desde mi Excel</button>
-   ${anual ? '' : `<form id="f-act" class="grid1">
-    <b class="lbl">Nuevo insumo</b>
+   <div class="herr">
+    ${anual ? '' : `<details data-herr="insumo" ${herrAb('insumo', true)}><summary>${ico('mas1')}Nuevo insumo</summary><div class="herr-c"><form id="f-act" class="grid1">
     <div class="cursos secs">${[1, 2, 'S'].map(k => `<button type="button" data-nasec="${k}" aria-pressed="${String(sec) === String(k)}">${k === 'S' ? 'Sumativas del período' : SEC[k]}</button>`).join('')}</div>
     <input id="na-nombre" placeholder="${sec === 'S' ? 'Ej.: Proyecto interdisciplinar, Examen' : 'Ej.: Lección 1, Tarea 3, Taller'}" required>
     ${sec === 'S' ? `<div class="row chips"><button type="button" class="sm" data-nasug="Proyecto interdisciplinar">+ Proyecto interdisciplinar</button><button type="button" class="sm" data-nasug="Examen">+ Examen</button></div>` : ''}
     <div class="row"><input type="date" id="na-fecha" value="${iso(new Date())}" style="flex:1 1 150px"><button class="pri" style="flex:1 1 130px">Agregar columna</button></div>
-   </form>
-   <div class="grid1">
-    <b class="lbl">Notas desde Excel</b>
-    <button type="button" id="n-plantilla">Descargar plantilla de este trimestre</button>
+   </form></div></details>`}
+    <details data-herr="excel" ${herrAb('excel', !!U.pegar)}><summary>${ico('notas')}Excel: plantilla y pegar notas</summary><div class="herr-c">
+     <button type="button" data-pegar="1" ${U.pegar ? 'aria-pressed="true"' : ''}>Pegar notas trimestrales desde mi Excel</button>
+     ${anual ? '' : `    <button type="button" id="n-plantilla">Descargar plantilla de este trimestre</button>
 
     ${usaWord() ? '<button type="button" id="n-wordzip">Informes en Word de todo el curso (ZIP)</button>' : ''}
     <label class="subir">Subir plantilla con notas<input type="file" id="n-archivo" accept=".xlsx,.xls,.ods,.csv"></label>
-    <p class="sample">La plantilla trae los estudiantes de ${esc(curso(c)?.nombre || '')} y los insumos de ${esc(asignatura(a)?.nombre || '')} (${t}.º trimestre). Llénala y súbela.</p>
-   </div>
-   <div class="grid1">
-    <b class="lbl">Subir al SIEE del Ministerio</b>
+    <p class="sample">La plantilla trae los estudiantes de ${esc(curso(c)?.nombre || '')} y los insumos de ${esc(asignatura(a)?.nombre || '')} (${t}.º trimestre). Llénala y súbela.</p>`}
+    </div></details>
+    ${anual ? '' : `<details data-herr="siee" ${herrAb('siee', false)}><summary>${ico('bajar')}Subir al SIEE</summary><div class="herr-c">
     <button type="button" class="pri" data-siee="tri">Copiar notas del ${t}.º trimestre para el SIEE</button>
     <p class="sample">Copia los promedios del trimestre y pégalos en el SIEE con el botón «ZauLink SIEE» de tu navegador: llena, guarda y acepta por ti. <a href="/siee" target="_blank" rel="noopener">Instalar el botón (una sola vez, en computadora)</a></p>
-   </div>`}
-   ${bloqueEntrega(c)}
+    </div></details>`}
+    ${bloqueEntrega(c)}
+   </div>
    <p class="sample">Nota mínima: <b>${f2(umbral())}</b> · Aviso automático: <b>${p.alerta_auto ? 'activado' : 'desactivado'}</b>. Puedes cambiarlo en Mi perfil.</p>
   </div>`;
   if (U.pegar) { app.innerHTML = avisoLicencia() + `<div class="notas">${lado}${panelPegar(c, a, ests)}</div>`; $('peg-txt')?.focus(); return; }
@@ -3046,6 +3153,7 @@ document.addEventListener('click', async ev => {
   if (U.armado && !armados.includes(b.id) && !d.dele && !d.delact && !d.delasig && !d.convanular && !d.quitarimp && !d.iedel && !d.icdel && !d.idquitar && b.id !== 'gm-desconectar') U.armado = '';
   if (b.id === 'salir') { await sb?.auth.signOut(); Object.assign(U, { estId: null, ex: {}, enviados: {}, ultimo: null, admin: null, tab: 'panel' }); colaWa.length = 0; pintarColaWa(); vLogin(); return; }
   if (b.id === 'reintentar') { cargarTodo(); return; }
+  if (b.id === 'mas-abrir') { U.mas = !U.mas; $('mas').hidden = !U.mas; b.setAttribute('aria-expanded', U.mas); if (U.mas) $('mas').querySelector('button')?.focus(); return; }
   if (d.tab) { U.tab = d.tab; U.claveNueva = null; if (d.tab === 'admin') U.admin = null; render(); scrollTo(0, 0); return; }
 
   // Panel
