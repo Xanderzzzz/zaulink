@@ -132,8 +132,12 @@ export default async function handler(req, res) {
       const hoy = new Date().toISOString().slice(0, 10);
       const base = doc.plan === pago.plan && doc.licencia_hasta && doc.licencia_hasta > hoy ? doc.licencia_hasta : hoy;
       const d = new Date(base + 'T12:00:00Z');
-      if (pago.periodo === 'anual') d.setUTCFullYear(d.getUTCFullYear() + 1);
-      else d.setUTCMonth(d.getUTCMonth() + (pago.periodo === 'semestral' ? 6 : 1));
+      // «En 2 cuotas» (periodo 'semestral'): la 1.ª da 1 mes de prórroga; la 2.ª completa el año
+      // (se suman 11 meses a la fecha que dejó la 1.ª, aunque haya pagado tarde).
+      const cuota2 = pago.periodo === 'semestral' && pago.cuota === 2 && doc.plan === pago.plan && doc.licencia_hasta;
+      if (cuota2) { d.setTime(new Date(doc.licencia_hasta + 'T12:00:00Z').getTime()); d.setUTCMonth(d.getUTCMonth() + 11); }
+      else if (pago.periodo === 'anual') d.setUTCFullYear(d.getUTCFullYear() + 1);
+      else d.setUTCMonth(d.getUTCMonth() + 1);   // mensual o 1.ª cuota
       const hasta = d.toISOString().slice(0, 10);
       const cambios = { plan: pago.plan, licencia_hasta: hasta, activo: true };
       if (doc.plan !== pago.plan) cambios.modulos = (doc.modulos || []).filter(m => FORMATOS.includes(m));
