@@ -166,7 +166,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 85;
+const VERSION = 86;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -363,6 +363,7 @@ const ICO = {
 };
 const ico = (k, t = 20) => `<svg class="ic" width="${t}" height="${t}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k] || ''}</svg>`;
 const TAB_DE = { informe: 'notas', reporte: 'resumen', pago: 'perfil' };
+document.addEventListener('click', ev => { if (U.prevPago && ev.target.closest('[data-tab]')) U.prevPago = false; }, true);
 const NAV_MOV = [['hoy', 'Hoy'], ['panel', 'Comunicados'], ['notas', 'Notas'], ['atencion', 'Padres']];
 function render() {
   $('cab').hidden = false;
@@ -1315,18 +1316,18 @@ function precioDe(plan, periodo) {
   if (plan === 'pro' && periodo !== 'mensual' && P.fundador.activo && Number(P.fundador[periodo]) > 0) return { monto: Number(P.fundador[periodo]), antes: Number(P.pro[periodo]) };
   return { monto: Number(P[plan][periodo]), antes: null };
 }
-const puedePagar = () => !EN_PLAY && !esAdmin();
+const puedePagar = () => !EN_PLAY && (!esAdmin() || U.prevPago);
 const diasLicencia = () => { const h = D.perfil?.licencia_hasta; return h ? Math.round((new Date(h + 'T12:00') - new Date(iso(new Date()) + 'T12:00')) / 864e5) : null; };
 function irPago(plan) { U.pg = { plan: plan || (esPro() ? 'pro' : D.perfil.plan === 'pro' ? 'pro' : 'basico'), periodo: 'anual', metodo: 'transferencia', ...(U.pg && !plan ? { periodo: U.pg.periodo, metodo: U.pg.metodo } : {}) }; U.tab = 'pago'; render(); scrollTo(0, 0); }
 async function cargarCobro(forzar) {
-  if (U.cobro && !forzar) return;
+  if (U.cobro && U.misPagos && !forzar) return;
   const [cobro, pagos] = await Promise.all([q(sb.from('datos_cobro').select('*').eq('id', 1).maybeSingle()), q(sb.from('pagos').select('*').order('creado', { ascending: false }).limit(20))]);
   U.cobro = cobro || {}; U.misPagos = pagos || [];
 }
 async function vPago() {
   if (!puedePagar()) { U.tab = 'perfil'; return render(); }
   if (!U.pg) U.pg = { plan: D.perfil.plan === 'pro' ? 'pro' : 'basico', periodo: 'anual', metodo: 'transferencia' };
-  if (!U.cobro) {
+  if (!U.cobro || !U.misPagos) {
     app.innerHTML = '<div class="cargando">Cargando…</div>';
     try { await cargarCobro(); } catch (e) { app.innerHTML = `<div class="panel"><h2>Renovar mi plan</h2><p>${/datos_cobro|pagos/.test(e.message || '') ? 'La página de pago aún no está activada. Comunícate con tu proveedor de ZauLink.' : esc(errorTxt(e))}</p></div>`; return; }
     if (U.tab !== 'pago') return;
@@ -1352,6 +1353,7 @@ async function vPago() {
      <span class="pg-est ${x.estado}">${ESTADO_PAGO[x.estado]}</span>${x.estado === 'pendiente' ? `<button class="sm" data-pganula="${x.id}">${U.armado === 'pg' + x.id ? '¿Seguro?' : 'Anular'}</button>` : ''}</li>`).join('')}</ul>` : '<p class="sample" style="margin:0">Aún no has reportado pagos.</p>'}
   </div>
   <div class="panel">
+   ${U.prevPago ? `<div class="aviso"><span><b>Vista previa:</b> así ve esta página un docente. Como administrador no puedes reportar pagos aquí.</span><button class="sm" data-prevsalir="">Volver a Docentes</button></div>` : ''}
    <h2>Renovar o cambiar de plan</h2>
    ${pend.length ? `<div class="aviso"><span><b>Tienes un pago en revisión.</b> Apenas se confirme, tu licencia se actualiza sola. No necesitas pagar otra vez.</span></div>` : ''}
    <p class="pg-paso"><span>1</span> Elige tu plan</p>
@@ -1379,9 +1381,11 @@ async function vPago() {
   </div></div>`;
 }
 document.addEventListener('click', async ev => {
-  const b = ev.target.closest('[data-pgplan],[data-pgper],[data-pgmet],[data-pgcopia],[data-pganula],[data-irpago]'); if (!b || !D.perfil) return;
+  const b = ev.target.closest('[data-pgplan],[data-pgper],[data-pgmet],[data-pgcopia],[data-pganula],[data-irpago],[data-prevpago],[data-prevsalir]'); if (!b || !D.perfil) return;
   const d = b.dataset;
   if (d.irpago != null) { ev.preventDefault(); return irPago(d.irpago || null); }
+  if (d.prevsalir != null) { U.prevPago = false; U.tab = 'admin'; render(); scrollTo(0, 0); return; }
+  if (d.prevpago) { U.prevPago = true; return irPago('pro'); }
   if (d.pgcopia) { try { await navigator.clipboard.writeText(d.pgcopia); toast('✓ Copiado'); } catch { toast(d.pgcopia); } return; }
   if (d.pgplan) U.pg.plan = d.pgplan; else if (d.pgper) U.pg.periodo = d.pgper; else if (d.pgmet) U.pg.metodo = d.pgmet;
   else if (d.pganula) {
@@ -1393,6 +1397,7 @@ document.addEventListener('click', async ev => {
 });
 document.addEventListener('submit', async ev => {
   if (ev.target.id !== 'f-pago') return; ev.preventDefault();
+  if (U.prevPago) { toast('Vista previa: el docente vería aquí la confirmación de su reporte'); return; }
   const g = U.pg, pr = precioDe(g.plan, g.periodo), btn = ev.target.querySelector('button.pri');
   const fila = { plan: g.plan, periodo: g.periodo, ...(g.periodo === 'semestral' ? { cuota: cuotaQueToca(g.plan) } : {}), monto: pr.monto, metodo: g.metodo, referencia: $('pg-ref').value.trim().slice(0, 80), fecha_pago: $('pg-fecha').value || iso(new Date()) };
   if (!fila.referencia) { toast('Escribe el número de comprobante o referencia'); $('pg-ref').focus(); return; }
@@ -1416,7 +1421,7 @@ function adminPagosPanel() {
     <td class="n"><b>${usd(x.monto)}</b></td><td>${x.metodo === 'deuna' ? 'Deuna' : 'Transferencia'}<br><small>${esc(x.referencia)} · ${esc(fechaCorta(x.fecha_pago))}</small></td>
     <td>${x.estado === 'pendiente' ? `<div class="row" style="gap:6px"><button class="sm pri" data-pgaprobar="${x.id}">Aprobar</button><button class="sm" data-pgrechazar="${x.id}">Rechazar</button></div>` : `<span class="pg-est ${x.estado}">${ESTADO_PAGO[x.estado]}</span>${x.nota_admin ? `<br><small>${esc(x.nota_admin)}</small>` : ''}`}</td></tr>`;
   const tabla = arr => `<div class="scroll"><table class="stack"><thead><tr><th>Docente</th><th>Plan</th><th>Monto</th><th>Pago</th><th></th></tr></thead><tbody>${arr.map(fila).join('')}</tbody></table></div>`;
-  return `<div class="panel" id="ad-pagos"><h2>Pagos por revisar (${pend.length})</h2>
+  return `<div class="panel" id="ad-pagos"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Pagos por revisar (${pend.length})</h2>${EN_PLAY ? '' : '<button class="sm" data-prevpago="1">Ver la página de pago como la ve el docente</button>'}</div>
    ${pend.length ? tabla(pend) + '<p class="sample">Verifica el depósito en tu banco o en Deuna antes de aprobar. Al aprobar, ZauLink pone el plan y extiende la licencia: 1 año (anual), 1 mes (1.ª cuota) o completa el año (2.ª cuota) (desde el vencimiento si es el mismo plan y aún no vence; desde hoy si cambia de plan).</p>' : '<p style="margin:0">No hay pagos por revisar.</p>'}
    ${otros.length ? `<details style="margin-top:8px"><summary>Pagos revisados (${otros.length})</summary>${tabla(otros)}</details>` : ''}
    <details class="gcaja" ${U.cobroAb ? 'open' : ''} id="cobro-caja"><summary><h2>Datos de cobro y precios</h2></summary>
@@ -1497,7 +1502,7 @@ async function vAdmin() {
   }
   const hoy = iso(new Date()), en1 = new Date(); en1.setFullYear(en1.getFullYear() + 1);
   const vig = d => d.activo && (!d.licencia_hasta || d.licencia_hasta >= hoy);
-  app.innerHTML = `<div class="two">
+  app.innerHTML = `${adminPagosPanel()}<div class="two">
   <form class="panel side" id="f-docente"><h2>Nuevo docente</h2>
    <label>Nombre<input id="a-nombre" required></label>
    <label>Correo (será su usuario)<input id="a-email" type="email" required></label>
@@ -1522,7 +1527,7 @@ async function vAdmin() {
    </tbody></table></div>
    <p class="sample">Los cambios de licencia y estado se guardan solos. Deja la fecha vacía para una licencia sin vencimiento.</p>
    ${U.claveNueva ? `<p class="okmsg">Nueva contraseña de ${esc(U.claveNueva.email)}: <span style="font-family:ui-monospace,monospace;user-select:all">${esc(U.claveNueva.clave)}</span></p>` : ''}
-  </div></div>${adminPagosPanel()}${adminInstPanel()}`;
+  </div></div>${adminInstPanel()}`;
 }
 
 // Herramientas de Calificaciones: cada grupo recuerda si quedó abierto
