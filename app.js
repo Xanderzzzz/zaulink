@@ -166,7 +166,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 84;
+const VERSION = 85;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -1331,6 +1331,7 @@ async function vPago() {
     try { await cargarCobro(); } catch (e) { app.innerHTML = `<div class="panel"><h2>Renovar mi plan</h2><p>${/datos_cobro|pagos/.test(e.message || '') ? 'La página de pago aún no está activada. Comunícate con tu proveedor de ZauLink.' : esc(errorTxt(e))}</p></div>`; return; }
     if (U.tab !== 'pago') return;
   }
+  if (U.pg.periodo === 'mensual') U.pg.periodo = 'anual';
   const p = D.perfil, g = U.pg, C = U.cobro, P = preciosCobro(), pr = precioDe(g.plan, g.periodo), dl = diasLicencia();
   const pend = U.misPagos.filter(x => x.estado === 'pendiente');
   const hayBanco = C.numero && C.banco, hayDeuna = !!C.deuna_qr;
@@ -1339,7 +1340,7 @@ async function vPago() {
   const tarjeta = k => { const a = precioDe(k, 'anual'), m = precioDe(k, 'mensual'), se = precioDe(k, 'semestral');
     return `<button class="pg-plan" data-pgplan="${k}" aria-pressed="${g.plan === k}"><b>Plan ${NOMBRE_PLAN[k]}</b>
      <span class="pg-precio">${a.antes ? `<s>${usd(a.antes)}</s> ` : ''}${usd(a.monto)}<small> al año</small></span>
-     <small>o 2 cuotas de ${usd(se.monto)} (este mes y el próximo) · o ${usd(m.monto)} al mes</small>
+     <small>o 2 cuotas de ${usd(se.monto)} (este mes y el próximo)</small>
      <span class="pg-inc">${k === 'pro' ? 'Todo incluido: Calificaciones, SIEE, informes, Atención a padres, 150 correos al día' : 'Comunicados, convocatorias, Resumen y 50 correos al día'}</span></button>`; };
   const fila = (l, v, copiar) => v ? `<div class="pg-dato"><span>${l}</span><b>${esc(v)}</b>${copiar ? `<button type="button" class="sm" data-pgcopia="${esc(v)}">Copiar</button>` : ''}</div>` : '';
   const tel = CONTACTO?.telefono ? telefono(CONTACTO.telefono) : '';
@@ -1355,7 +1356,7 @@ async function vPago() {
    ${pend.length ? `<div class="aviso"><span><b>Tienes un pago en revisión.</b> Apenas se confirme, tu licencia se actualiza sola. No necesitas pagar otra vez.</span></div>` : ''}
    <p class="pg-paso"><span>1</span> Elige tu plan</p>
    <div class="pg-planes">${tarjeta('basico')}${tarjeta('pro')}</div>
-   <div class="seg" role="group" aria-label="Forma de pago"><button data-pgper="anual" aria-pressed="${g.periodo === 'anual'}">Anual</button><button data-pgper="semestral" aria-pressed="${g.periodo === 'semestral'}">En 2 cuotas</button><button data-pgper="mensual" aria-pressed="${g.periodo === 'mensual'}">Mensual</button></div>
+   <div class="seg" role="group" aria-label="Forma de pago"><button data-pgper="anual" aria-pressed="${g.periodo === 'anual'}">Anual</button><button data-pgper="semestral" aria-pressed="${g.periodo === 'semestral'}">En 2 cuotas</button></div>
    ${g.plan === 'pro' && g.periodo !== 'mensual' && P.fundador.activo && P.fundador.texto ? `<p class="pg-fund">★ ${esc(P.fundador.texto)}</p>` : ''}
    ${(() => { if (g.periodo !== 'semestral') return `<div class="pg-total">Total a pagar: <b>${usd(pr.monto)}</b> <small>· Plan ${NOMBRE_PLAN[g.plan]} ${g.periodo === 'anual' ? 'por 1 año' : 'por 1 mes'}</small></div>`;
      const c = cuotaQueToca(g.plan), lim = new Date(); lim.setMonth(lim.getMonth() + 1);
@@ -1416,7 +1417,7 @@ function adminPagosPanel() {
     <td>${x.estado === 'pendiente' ? `<div class="row" style="gap:6px"><button class="sm pri" data-pgaprobar="${x.id}">Aprobar</button><button class="sm" data-pgrechazar="${x.id}">Rechazar</button></div>` : `<span class="pg-est ${x.estado}">${ESTADO_PAGO[x.estado]}</span>${x.nota_admin ? `<br><small>${esc(x.nota_admin)}</small>` : ''}`}</td></tr>`;
   const tabla = arr => `<div class="scroll"><table class="stack"><thead><tr><th>Docente</th><th>Plan</th><th>Monto</th><th>Pago</th><th></th></tr></thead><tbody>${arr.map(fila).join('')}</tbody></table></div>`;
   return `<div class="panel" id="ad-pagos"><h2>Pagos por revisar (${pend.length})</h2>
-   ${pend.length ? tabla(pend) + '<p class="sample">Verifica el depósito en tu banco o en Deuna antes de aprobar. Al aprobar, ZauLink pone el plan y extiende la licencia: 1 año (anual), 1 mes (mensual o 1.ª cuota) o completa el año (2.ª cuota) (desde el vencimiento si es el mismo plan y aún no vence; desde hoy si cambia de plan).</p>' : '<p style="margin:0">No hay pagos por revisar.</p>'}
+   ${pend.length ? tabla(pend) + '<p class="sample">Verifica el depósito en tu banco o en Deuna antes de aprobar. Al aprobar, ZauLink pone el plan y extiende la licencia: 1 año (anual), 1 mes (1.ª cuota) o completa el año (2.ª cuota) (desde el vencimiento si es el mismo plan y aún no vence; desde hoy si cambia de plan).</p>' : '<p style="margin:0">No hay pagos por revisar.</p>'}
    ${otros.length ? `<details style="margin-top:8px"><summary>Pagos revisados (${otros.length})</summary>${tabla(otros)}</details>` : ''}
    <details class="gcaja" ${U.cobroAb ? 'open' : ''} id="cobro-caja"><summary><h2>Datos de cobro y precios</h2></summary>
    <form id="f-cobro">
@@ -1433,10 +1434,8 @@ function adminPagosPanel() {
     <div class="campos4">
      <label>Básico anual ($)<input id="co-ba" type="number" min="0" step="0.01" value="${P.basico.anual}"></label>
      <label>Básico, cada una de 2 cuotas ($)<input id="co-bs" type="number" min="0" step="0.01" value="${P.basico.semestral}"></label>
-     <label>Básico mensual ($)<input id="co-bm" type="number" min="0" step="0.01" value="${P.basico.mensual}"></label>
      <label>Pro anual ($)<input id="co-pa" type="number" min="0" step="0.01" value="${P.pro.anual}"></label>
      <label>Pro, cada una de 2 cuotas ($)<input id="co-ps" type="number" min="0" step="0.01" value="${P.pro.semestral}"></label>
-     <label>Pro mensual ($)<input id="co-pm" type="number" min="0" step="0.01" value="${P.pro.mensual}"></label>
     </div>
     <label class="check"><input type="checkbox" id="co-fa" ${P.fundador.activo ? 'checked' : ''}> Precio de fundador para el Pro (anual y en 2 cuotas)</label>
     <div class="row"><label style="flex:0 1 150px">Fundador anual ($)<input id="co-fp" type="number" min="0" step="0.01" value="${P.fundador.anual}"></label><label style="flex:0 1 190px">Fundador, cada una de 2 cuotas ($)<input id="co-fs" type="number" min="0" step="0.01" value="${P.fundador.semestral}"></label><label style="flex:1 1 260px">Texto que ven los docentes<input id="co-ft" value="${esc(P.fundador.texto)}" maxlength="160"></label></div>
@@ -1477,9 +1476,9 @@ document.addEventListener('click', async ev => {
 });
 document.addEventListener('submit', async ev => {
   if (ev.target.id !== 'f-cobro') return; ev.preventDefault();
-  const v = id => $(id).value.trim(), n = id => Math.max(0, Number($(id).value) || 0);
+  const v = id => $(id).value.trim(), n = id => Math.max(0, Number($(id).value) || 0), P0 = preciosCobro();
   const cambios = { banco: v('co-banco'), tipo_cuenta: v('co-tipo'), numero: v('co-numero'), titular: v('co-titular'), cedula: v('co-cedula'), deuna_numero: v('co-dnum'), indicaciones: v('co-ind'),
-    precios: { basico: { anual: n('co-ba'), semestral: n('co-bs'), mensual: n('co-bm') }, pro: { anual: n('co-pa'), semestral: n('co-ps'), mensual: n('co-pm') }, fundador: { activo: $('co-fa').checked, anual: n('co-fp'), semestral: n('co-fs'), texto: v('co-ft') } }, actualizado: new Date().toISOString() };
+    precios: { basico: { anual: n('co-ba'), semestral: n('co-bs'), mensual: P0.basico.mensual }, pro: { anual: n('co-pa'), semestral: n('co-ps'), mensual: P0.pro.mensual }, fundador: { activo: $('co-fa').checked, anual: n('co-fp'), semestral: n('co-fs'), texto: v('co-ft') } }, actualizado: new Date().toISOString() };
   if ($('co-pd')) Object.assign(cambios, { registro_abierto: $('co-reg').checked, prueba_dias: Math.min(60, Math.max(1, Math.round(n('co-pd')) || 7)), prueba_plan: v('co-pp') });
   if (U.qrNuevo != null) cambios.deuna_qr = U.qrNuevo;
   const btn = ev.target.querySelector('button.pri'); btn.disabled = true;
