@@ -15,7 +15,7 @@ alter table public.datos_cobro add constraint datos_cobro_prueba_chk check (prue
 update public.datos_cobro set precios = jsonb_set(jsonb_set(jsonb_set(precios,
   '{basico,semestral}', coalesce(precios #> '{basico,semestral}', '16')),
   '{pro,semestral}',    coalesce(precios #> '{pro,semestral}', '32')),
-  '{fundador,semestral}', case when coalesce(precios #>> '{fundador,semestral}', '24') = '24' then '22.5'::jsonb else precios #> '{fundador,semestral}' end))
+  '{fundador,semestral}', case when coalesce(precios #>> '{fundador,semestral}', '24') = '24' then '22.5'::jsonb else precios #> '{fundador,semestral}' end)
 where id = 1;
 
 -- 2) Pagos: se acepta el periodo semestral
