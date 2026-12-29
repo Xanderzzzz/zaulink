@@ -166,7 +166,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 82;
+const VERSION = 83;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -1297,7 +1297,7 @@ function vPerfil() {
 // ---------- PAGO: renovar o cambiar de plan (SQL 21) ----------
 // El docente elige plan, paga por transferencia o Deuna y reporta «Ya pagué»; el administrador lo aprueba
 // en Docentes y la licencia se extiende sola. En la versión de Google Play no se muestra (políticas de pago de Play).
-const PRECIOS_BASE = { basico: { anual: 30, semestral: 16, mensual: 3.5 }, pro: { anual: 60, semestral: 32, mensual: 6 }, fundador: { activo: false, anual: 45, semestral: 24, texto: '' } };
+const PRECIOS_BASE = { basico: { anual: 30, semestral: 16, mensual: 3.5 }, pro: { anual: 60, semestral: 32, mensual: 6 }, fundador: { activo: false, anual: 45, semestral: 22.5, texto: '' } };
 const PERIODO_TXT = { anual: 'anual', semestral: 'en 2 pagos', mensual: 'mensual' };
 const usd = n => '$' + (Number(n) % 1 ? Number(n).toFixed(2) : Number(n));
 const ESTADO_PAGO = { pendiente: 'En revisión', aprobado: 'Confirmado', rechazado: 'No confirmado' };
