@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 80;
+const VERSION = 81;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -238,6 +238,7 @@ async function cargarTodo(silencioso) {
     D.citasOk = !!citas;
     await cargarConvs();
     await cargarInst().catch(() => {});
+    if (esAdmin() && !silencioso) cargarPagosAdmin().then(() => { if (pagosPendAdmin() && U.tab === 'hoy' && !document.querySelector('input:focus,textarea:focus')) render(); });
     if (silencioso) {
       U.cursoId = curso(U.cursoId) ? U.cursoId : cursos[0]?.id || null;
       U.curEd = curso(U.curEd) ? U.curEd : cursos[0]?.id || null;
@@ -316,7 +317,7 @@ const ICO = {
   flecha: '<path d="M4 12h12M12 6l6 6-6 6"/>',
 };
 const ico = (k, t = 20) => `<svg class="ic" width="${t}" height="${t}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k] || ''}</svg>`;
-const TAB_DE = { informe: 'notas', reporte: 'resumen' };
+const TAB_DE = { informe: 'notas', reporte: 'resumen', pago: 'perfil' };
 const NAV_MOV = [['hoy', 'Hoy'], ['panel', 'Comunicados'], ['notas', 'Notas'], ['atencion', 'Padres']];
 function render() {
   $('cab').hidden = false;
@@ -324,7 +325,7 @@ function render() {
   $('quien').textContent = (D.perfil.nombre || D.perfil.email || '') + (esAdmin() ? ' · administrador' : '');
   const tabs = [...TABS.slice(0, 6), ...(D.inst ? [['inst', 'Institución']] : []), TABS[6], ...(esAdmin() ? [['admin', 'Docentes']] : [])];
   const act = TAB_DE[U.tab] || U.tab, nCitas = citasPorMarcar().length;
-  const extra = k => `${k === 'notas' && !modulo('calificaciones') ? ' ' + CANDADO : ''}${k === 'atencion' && nCitas ? `<span class="badge">${nCitas}</span>` : ''}`;
+  const extra = k => `${k === 'notas' && !modulo('calificaciones') ? ' ' + CANDADO : ''}${k === 'atencion' && nCitas ? `<span class="badge">${nCitas}</span>` : ''}${k === 'admin' && pagosPendAdmin() ? `<span class="badge">${pagosPendAdmin()}</span>` : ''}`;
   const boton = ([k, l]) => `<button data-tab="${k}" aria-current="${act === k}">${ico(k)}<span class="nl">${l}</span>${extra(k)}</button>`;
   $('nav').innerHTML = tabs.map(boton).join('') + `<div class="nav-pie">${boton(['perfil', 'Mi perfil'])}<button id="salir">${ico('salir')}<span class="nl">Salir</span></button></div>`;
   // Celular: barra fija abajo con lo más usado y «Más» para el resto
@@ -337,7 +338,7 @@ function render() {
   const ini = (D.perfil.nombre || D.perfil.email || '?').replace(/^(lic|msc|mgs?|ing|dra?|prof)\.?\s+/i, '').split(/\s+/).slice(0, 2).map(x => x[0] || '').join('').toUpperCase();
   if ($('btn-perfil')) $('btn-perfil').textContent = ini;
   U.mas = false; if ($('mas')) $('mas').hidden = true;
-  ({ hoy: vHoy, panel: vPanel, notas: vNotas, informe: vInforme, reporte: vReporte, resumen: vResumen, atencion: vAtencion, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin, inst: vInst }[U.tab] || vPanel)();
+  ({ hoy: vHoy, panel: vPanel, notas: vNotas, informe: vInforme, reporte: vReporte, resumen: vResumen, atencion: vAtencion, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin, inst: vInst, pago: vPago }[U.tab] || vPanel)();
   programarGuia();
 }
 
@@ -367,7 +368,10 @@ function vHoy() {
   const mes = iso(h).slice(0, 7), comsMes = D.coms.filter(c => String(c.creado).slice(0, 7) === mes);
   const riesgo = riesgoHoy();
   const sinEntregar = D.inst ? [...new Map(D.cursos.filter(c => c.inst_curso_id && !D.misEntregas[c.inst_curso_id]).map(c => [c.inst_curso_id, icurso(c.inst_curso_id)?.nombre || c.nombre])).values()] : [];
+  const dl = diasLicencia();
   const pend = [
+    esAdmin() && pagosPendAdmin() && ['naranja', `Revisar ${pagosPendAdmin()} pago${pagosPendAdmin() > 1 ? 's' : ''} de docentes`, 'admin'],
+    puedePagar() && licenciaOk() && dl != null && dl <= 15 && ['rojo', `Tu licencia vence ${dl <= 0 ? 'hoy' : `en ${dl} día${dl === 1 ? '' : 's'}`}: renuévala para no perder el acceso`, 'pago'],
     ...sinEntregar.map(n => ['rojo', `Entregar tus notas al tutor de <b>${esc(n)}</b>`, 'notas']),
     porMarcar.length && ['naranja', `Marcar la asistencia de ${porMarcar.length} cita${porMarcar.length > 1 ? 's' : ''} pasada${porMarcar.length > 1 ? 's' : ''}`, 'atencion'],
     riesgo?.n && ['rojo', `Revisar ${riesgo.n} estudiante${riesgo.n > 1 ? 's' : ''} con promedio bajo ${f2(umbral())}`, 'notas'],
@@ -398,7 +402,7 @@ function vHoy() {
     <button class="sm" data-tab="atencion" style="justify-self:start">Ir a Atención a padres</button>
    </section>
    <section class="panel"><h2>Pendientes</h2>
-    ${pend.length ? pend.map(([c, t, tab]) => `<button class="hoy-pend" ${tab === 'convir' ? 'data-convir="1"' : `data-tab="${tab}"`}><span class="punto ${c}"></span><span>${t}</span></button>`).join('') : '<p class="sample" style="margin:0">✓ Todo al día.</p>'}
+    ${pend.length ? pend.map(([c, t, tab]) => `<button class="hoy-pend" ${tab === 'convir' ? 'data-convir="1"' : tab === 'pago' ? 'data-irpago=""' : `data-tab="${tab}"`}><span class="punto ${c}"></span><span>${t}</span></button>`).join('') : '<p class="sample" style="margin:0">✓ Todo al día.</p>'}
    </section>
   </div>
   <section class="hoy-accesos"><h2>Accesos rápidos</h2><div>${accesos.map(([i, t, s2, attr]) => `<button class="hoy-acc" ${attr}><span class="hoy-ai">${ico(i)}</span><span><b>${t}</b><small>${s2}</small></span></button>`).join('')}</div></section>
@@ -500,7 +504,7 @@ document.addEventListener('click', ev => {
   else if (G.i < G.pasos.length - 1) { G.i++; pintarGuia(); } else cerrarGuia();
 }, true);
 document.addEventListener('keydown', ev => { if (U.guia && ev.key === 'Escape') { ev.preventDefault(); cerrarGuia(); } }, true);
-const avisoLicencia = () => licenciaOk() ? '' : `<div class="aviso mal"><span><b>Tu licencia no está activa${D.perfil.licencia_hasta ? ' (venció el ' + esc(fechaCorta(D.perfil.licencia_hasta)) + ')' : ''}.</b> Puedes ver tus datos, pero no enviar ni modificar. Comunícate con tu proveedor de ZauLink para renovarla.</span></div>`;
+const avisoLicencia = () => licenciaOk() ? '' : `<div class="aviso mal"><span><b>Tu licencia no está activa${D.perfil.licencia_hasta ? ' (venció el ' + esc(fechaCorta(D.perfil.licencia_hasta)) + ')' : ''}.</b> Puedes ver tus datos, pero no enviar ni modificar. ${puedePagar() ? '' : 'Comunícate con tu proveedor de ZauLink para renovarla.'}</span>${puedePagar() ? '<button class="pri sm" data-irpago="">Renovar ahora</button>' : ''}</div>`;
 
 // ---------- ATENCIÓN A PADRES (citas con representantes) ----------
 const ESTADO_CITA = { pendiente: 'Pendiente', asistio: 'Asistió', no_asistio: 'No asistió', reprogramada: 'Reprogramada' };
@@ -1199,6 +1203,7 @@ function vPerfil() {
    <p style="margin:0">Estos datos aparecen en tus comunicados: tu nombre como remitente, tu firma, la institución y el lugar de las reuniones.</p>
    <p style="margin:0"><b>Cuenta:</b> ${esc(p.email || '')}<br><b>Licencia:</b> ${licenciaOk() ? (p.licencia_hasta ? 'vigente hasta el ' + esc(fechaCorta(p.licencia_hasta)) : 'vigente') : 'no activa'}</p>
    <p style="margin:0"><b>Plan:</b> ${esc(NOMBRE_PLAN[p.plan] || 'Básico')}${esAdmin() ? ' (administrador: todo incluido)' : ''} · <b>Correos de hoy:</b> ${correosHoy()} de ${limiteCorreos()}</p>
+   ${puedePagar() ? `<button class="pri sm" data-irpago="" style="justify-self:start">${esPro() ? 'Renovar mi plan' : 'Renovar o pasar al Plan Pro'}</button>` : ''}
    ${esPro() ? '' : '<button class="sm" data-verpro="1" style="justify-self:start">Ver qué incluye el Plan Pro</button>'}
    ${ES_ANDROID ? tarjetaAndroid(true) : ''}
    <p class="sample" style="margin:0">Soporte de ZauLink: <a href="mailto:${esc(CONTACTO?.correo || 'soporte@zaulink.com')}">${esc(CONTACTO?.correo || 'soporte@zaulink.com')}</a></p>
@@ -1231,13 +1236,189 @@ function vPerfil() {
   ${panelGmail()}</div>`;
 }
 
+// ---------- PAGO: renovar o cambiar de plan (SQL 21) ----------
+// El docente elige plan, paga por transferencia o Deuna y reporta «Ya pagué»; el administrador lo aprueba
+// en Docentes y la licencia se extiende sola. En la versión de Google Play no se muestra (políticas de pago de Play).
+const PRECIOS_BASE = { basico: { anual: 30, mensual: 3.5 }, pro: { anual: 60, mensual: 6 }, fundador: { activo: false, anual: 45, texto: '' } };
+const usd = n => '$' + (Number(n) % 1 ? Number(n).toFixed(2) : Number(n));
+const ESTADO_PAGO = { pendiente: 'En revisión', aprobado: 'Confirmado', rechazado: 'No confirmado' };
+const preciosCobro = () => { const p = U.cobro?.precios || {}; return { basico: { ...PRECIOS_BASE.basico, ...p.basico }, pro: { ...PRECIOS_BASE.pro, ...p.pro }, fundador: { ...PRECIOS_BASE.fundador, ...p.fundador } }; };
+function precioDe(plan, periodo) {
+  const P = preciosCobro();
+  if (plan === 'pro' && periodo === 'anual' && P.fundador.activo && Number(P.fundador.anual) > 0) return { monto: Number(P.fundador.anual), antes: Number(P.pro.anual) };
+  return { monto: Number(P[plan][periodo]), antes: null };
+}
+const puedePagar = () => !EN_PLAY && !esAdmin();
+const diasLicencia = () => { const h = D.perfil?.licencia_hasta; return h ? Math.round((new Date(h + 'T12:00') - new Date(iso(new Date()) + 'T12:00')) / 864e5) : null; };
+function irPago(plan) { U.pg = { plan: plan || (esPro() ? 'pro' : D.perfil.plan === 'pro' ? 'pro' : 'basico'), periodo: 'anual', metodo: 'transferencia', ...(U.pg && !plan ? { periodo: U.pg.periodo, metodo: U.pg.metodo } : {}) }; U.tab = 'pago'; render(); scrollTo(0, 0); }
+async function cargarCobro(forzar) {
+  if (U.cobro && !forzar) return;
+  const [cobro, pagos] = await Promise.all([q(sb.from('datos_cobro').select('*').eq('id', 1).maybeSingle()), q(sb.from('pagos').select('*').order('creado', { ascending: false }).limit(20))]);
+  U.cobro = cobro || {}; U.misPagos = pagos || [];
+}
+async function vPago() {
+  if (!puedePagar()) { U.tab = 'perfil'; return render(); }
+  if (!U.pg) U.pg = { plan: D.perfil.plan === 'pro' ? 'pro' : 'basico', periodo: 'anual', metodo: 'transferencia' };
+  if (!U.cobro) {
+    app.innerHTML = '<div class="cargando">Cargando…</div>';
+    try { await cargarCobro(); } catch (e) { app.innerHTML = `<div class="panel"><h2>Renovar mi plan</h2><p>${/datos_cobro|pagos/.test(e.message || '') ? 'La página de pago aún no está activada. Comunícate con tu proveedor de ZauLink.' : esc(errorTxt(e))}</p></div>`; return; }
+    if (U.tab !== 'pago') return;
+  }
+  const p = D.perfil, g = U.pg, C = U.cobro, P = preciosCobro(), pr = precioDe(g.plan, g.periodo), dl = diasLicencia();
+  const pend = U.misPagos.filter(x => x.estado === 'pendiente');
+  const hayBanco = C.numero && C.banco, hayDeuna = !!C.deuna_qr;
+  if (g.metodo === 'deuna' && !hayDeuna && hayBanco) g.metodo = 'transferencia';
+  if (g.metodo === 'transferencia' && !hayBanco && hayDeuna) g.metodo = 'deuna';
+  const tarjeta = k => { const a = precioDe(k, 'anual'), m = precioDe(k, 'mensual');
+    return `<button class="pg-plan" data-pgplan="${k}" aria-pressed="${g.plan === k}"><b>Plan ${NOMBRE_PLAN[k]}</b>
+     <span class="pg-precio">${a.antes ? `<s>${usd(a.antes)}</s> ` : ''}${usd(a.monto)}<small> al año</small></span>
+     <small>o ${usd(m.monto)} al mes</small>
+     <span class="pg-inc">${k === 'pro' ? 'Todo incluido: Calificaciones, SIEE, informes, Atención a padres, 150 correos al día' : 'Comunicados, convocatorias, Resumen y 50 correos al día'}</span></button>`; };
+  const fila = (l, v, copiar) => v ? `<div class="pg-dato"><span>${l}</span><b>${esc(v)}</b>${copiar ? `<button type="button" class="sm" data-pgcopia="${esc(v)}">Copiar</button>` : ''}</div>` : '';
+  const tel = CONTACTO?.telefono ? telefono(CONTACTO.telefono) : '';
+  app.innerHTML = `<div class="two pg">
+  <div class="panel side"><h2>Mi plan</h2>
+   <p style="margin:0"><b>Plan actual:</b> ${esc(NOMBRE_PLAN[p.plan] || 'Básico')}<br><b>Licencia:</b> ${licenciaOk() ? (p.licencia_hasta ? `vigente hasta el ${esc(fechaCorta(p.licencia_hasta))}${dl != null && dl <= 30 ? ` <span class="estado no">vence en ${dl} día${dl === 1 ? '' : 's'}</span>` : ''}` : 'vigente') : '<span class="estado no">no activa</span>'}</p>
+   <h2 style="margin-top:10px">Mis pagos</h2>
+   ${U.misPagos.length ? `<ul class="pg-hist">${U.misPagos.map(x => `<li><span><b>${usd(x.monto)}</b> · Plan ${esc(NOMBRE_PLAN[x.plan])} ${x.periodo === 'anual' ? 'anual' : 'mensual'}<br><small>${esc(fechaCorta(x.fecha_pago))} · ${x.metodo === 'deuna' ? 'Deuna' : 'Transferencia'}${x.referencia ? ' · ' + esc(x.referencia) : ''}</small>${x.nota_admin ? `<br><small>${esc(x.nota_admin)}</small>` : ''}</span>
+     <span class="pg-est ${x.estado}">${ESTADO_PAGO[x.estado]}</span>${x.estado === 'pendiente' ? `<button class="sm" data-pganula="${x.id}">${U.armado === 'pg' + x.id ? '¿Seguro?' : 'Anular'}</button>` : ''}</li>`).join('')}</ul>` : '<p class="sample" style="margin:0">Aún no has reportado pagos.</p>'}
+  </div>
+  <div class="panel">
+   <h2>Renovar o cambiar de plan</h2>
+   ${pend.length ? `<div class="aviso"><span><b>Tienes un pago en revisión.</b> Apenas se confirme, tu licencia se actualiza sola. No necesitas pagar otra vez.</span></div>` : ''}
+   <p class="pg-paso"><span>1</span> Elige tu plan</p>
+   <div class="pg-planes">${tarjeta('basico')}${tarjeta('pro')}</div>
+   <div class="seg" role="group" aria-label="Periodo"><button data-pgper="anual" aria-pressed="${g.periodo === 'anual'}">Anual</button><button data-pgper="mensual" aria-pressed="${g.periodo === 'mensual'}">Mensual</button></div>
+   ${g.plan === 'pro' && g.periodo === 'anual' && P.fundador.activo && P.fundador.texto ? `<p class="pg-fund">★ ${esc(P.fundador.texto)}</p>` : ''}
+   <div class="pg-total">Total a pagar: <b>${usd(pr.monto)}</b> <small>· Plan ${NOMBRE_PLAN[g.plan]} ${g.periodo === 'anual' ? 'por 1 año' : 'por 1 mes'}</small></div>
+   ${p.plan !== g.plan && licenciaOk() && p.licencia_hasta ? `<p class="sample" style="margin:0">Al cambiar de plan, la nueva vigencia empieza el día en que se confirma tu pago.</p>` : ''}
+   <p class="pg-paso"><span>2</span> Paga</p>
+   ${!hayBanco && !hayDeuna ? `<p>Los datos de pago aún no están configurados. Comunícate con ${esc(CONTACTO?.nombre || 'tu proveedor de ZauLink')}${tel ? ` al WhatsApp +${esc(tel)}` : ''}.</p>` : `
+   <div class="seg" role="tablist">${hayBanco ? `<button data-pgmet="transferencia" aria-pressed="${g.metodo === 'transferencia'}">Transferencia</button>` : ''}${hayDeuna ? `<button data-pgmet="deuna" aria-pressed="${g.metodo === 'deuna'}">Deuna (QR)</button>` : ''}</div>
+   ${g.metodo === 'deuna' ? `<div class="pg-qr"><img src="${esc(C.deuna_qr)}" alt="Código QR de Deuna para pagar"><div><p style="margin:0">Abre <b>Deuna</b> (o la app de tu banco que lea QR), escanea el código y paga <b>${usd(pr.monto)}</b>.</p>${C.deuna_numero ? `<p style="margin:6px 0 0">También puedes pagar al celular <b>${esc(C.deuna_numero)}</b> <button type="button" class="sm" data-pgcopia="${esc(C.deuna_numero)}">Copiar</button></p>` : ''}${C.titular ? `<p class="sample" style="margin:6px 0 0">A nombre de ${esc(C.titular)}</p>` : ''}<a class="btn sm" href="${esc(C.deuna_qr)}" download="ZauLink-QR-Deuna.png" style="margin-top:8px">Guardar el QR</a></div></div>`
+   : `<div class="pg-banco">${fila('Banco', C.banco)}${fila('Tipo de cuenta', C.tipo_cuenta)}${fila('Número de cuenta', C.numero, 1)}${fila('Titular', C.titular, 1)}${fila('Cédula / RUC', C.cedula, 1)}${fila('Monto', usd(pr.monto), 0)}</div>`}
+   ${C.indicaciones ? `<p class="sample" style="margin:0;white-space:pre-line">${esc(C.indicaciones)}</p>` : ''}
+   <p class="pg-paso"><span>3</span> Avísanos que ya pagaste</p>
+   <form id="f-pago" class="row">
+    <label>Número de comprobante o referencia<input id="pg-ref" maxlength="80" placeholder="Ej.: 123456789" autocomplete="off"></label>
+    <label>Fecha del pago<input id="pg-fecha" type="date" value="${iso(new Date())}" max="${iso(new Date())}"></label>
+    <button class="pri">Ya pagué ${usd(pr.monto)}</button>
+   </form>
+   ${U.pgOk ? `<div class="okmsg pg-ok"><b>✓ Listo, recibimos tu reporte.</b> Apenas se confirme el pago, tu licencia se actualiza sola.${tel ? ` Para que sea más rápido, envía la foto del comprobante por WhatsApp:<br><a class="btn wa" style="margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/${tel}?text=${encodeURIComponent(`Hola, soy ${p.nombre || p.email} (${p.email}). Pagué ZauLink Plan ${NOMBRE_PLAN[U.pgOk.plan]} ${U.pgOk.periodo} por ${usd(U.pgOk.monto)} (${U.pgOk.metodo === 'deuna' ? 'Deuna' : 'transferencia'}${U.pgOk.referencia ? ', ref. ' + U.pgOk.referencia : ''}). Adjunto el comprobante.`)}">Enviar comprobante por WhatsApp</a>` : ''}</div>` : ''}`}
+  </div></div>`;
+}
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-pgplan],[data-pgper],[data-pgmet],[data-pgcopia],[data-pganula],[data-irpago]'); if (!b || !D.perfil) return;
+  const d = b.dataset;
+  if (d.irpago != null) { ev.preventDefault(); return irPago(d.irpago || null); }
+  if (d.pgcopia) { try { await navigator.clipboard.writeText(d.pgcopia); toast('✓ Copiado'); } catch { toast(d.pgcopia); } return; }
+  if (d.pgplan) U.pg.plan = d.pgplan; else if (d.pgper) U.pg.periodo = d.pgper; else if (d.pgmet) U.pg.metodo = d.pgmet;
+  else if (d.pganula) {
+    if (U.armado !== 'pg' + d.pganula) { U.armado = 'pg' + d.pganula; return vPago(); }
+    U.armado = null;
+    try { await q(sb.from('pagos').delete().eq('id', d.pganula)); U.misPagos = U.misPagos.filter(x => x.id !== d.pganula); toast('Reporte anulado'); } catch (e) { toast(errorTxt(e)); }
+  }
+  U.pgOk = null; vPago();
+});
+document.addEventListener('submit', async ev => {
+  if (ev.target.id !== 'f-pago') return; ev.preventDefault();
+  const g = U.pg, pr = precioDe(g.plan, g.periodo), btn = ev.target.querySelector('button.pri');
+  const fila = { plan: g.plan, periodo: g.periodo, monto: pr.monto, metodo: g.metodo, referencia: $('pg-ref').value.trim().slice(0, 80), fecha_pago: $('pg-fecha').value || iso(new Date()) };
+  if (!fila.referencia) { toast('Escribe el número de comprobante o referencia'); $('pg-ref').focus(); return; }
+  btn.disabled = true;
+  try { const r = await q(sb.from('pagos').insert({ ...fila, docente_id: D.perfil.id }).select().single()); U.misPagos.unshift({ estado: 'pendiente', ...r }); U.pgOk = fila; await vPago(); document.querySelector('.pg-ok')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  catch (e) { toast(errorTxt(e)); btn.disabled = false; }
+}, true);
+
+// ---- Administrador: pagos por revisar y datos de cobro ----
+async function cargarPagosAdmin() {
+  try { U.adPagos = (await api('/api/admin', { accion: 'pagos_listar' })).pagos; } catch { U.adPagos = null; }
+  try { U.cobro = await q(sb.from('datos_cobro').select('*').eq('id', 1).maybeSingle()) || {}; } catch { U.cobro = null; }
+}
+const pagosPendAdmin = () => (U.adPagos || []).filter(x => x.estado === 'pendiente').length;
+function adminPagosPanel() {
+  if (!U.adPagos && !U.cobro) return `<div class="panel"><h2>Pagos</h2><p style="margin:0">Para activar la página de pago, ejecuta <b>supabase/21_pagos.sql</b> en Supabase (una sola vez) y vuelve a entrar.</p></div>`;
+  const L = U.adPagos || [], pend = L.filter(x => x.estado === 'pendiente'), otros = L.filter(x => x.estado !== 'pendiente').slice(0, 15);
+  const C = U.cobro || {}, P = preciosCobro();
+  const fila = x => `<tr data-pago="${x.id}"><td><b>${esc(x.docente?.nombre || '(sin nombre)')}</b><br><small>${esc(x.docente?.email || '')}</small></td>
+    <td>Plan ${esc(NOMBRE_PLAN[x.plan])} ${x.periodo}<br><small>Actual: ${esc(NOMBRE_PLAN[x.docente?.plan] || '—')}${x.docente?.licencia_hasta ? ' hasta ' + esc(fechaCorta(x.docente.licencia_hasta)) : ''}</small></td>
+    <td class="n"><b>${usd(x.monto)}</b></td><td>${x.metodo === 'deuna' ? 'Deuna' : 'Transferencia'}<br><small>${esc(x.referencia)} · ${esc(fechaCorta(x.fecha_pago))}</small></td>
+    <td>${x.estado === 'pendiente' ? `<div class="row" style="gap:6px"><button class="sm pri" data-pgaprobar="${x.id}">Aprobar</button><button class="sm" data-pgrechazar="${x.id}">Rechazar</button></div>` : `<span class="pg-est ${x.estado}">${ESTADO_PAGO[x.estado]}</span>${x.nota_admin ? `<br><small>${esc(x.nota_admin)}</small>` : ''}`}</td></tr>`;
+  const tabla = arr => `<div class="scroll"><table class="stack"><thead><tr><th>Docente</th><th>Plan</th><th>Monto</th><th>Pago</th><th></th></tr></thead><tbody>${arr.map(fila).join('')}</tbody></table></div>`;
+  return `<div class="panel" id="ad-pagos"><h2>Pagos por revisar (${pend.length})</h2>
+   ${pend.length ? tabla(pend) + '<p class="sample">Verifica el depósito en tu banco o en Deuna antes de aprobar. Al aprobar, ZauLink pone el plan y extiende la licencia 1 año o 1 mes (desde el vencimiento si es el mismo plan y aún no vence; desde hoy si cambia de plan).</p>' : '<p style="margin:0">No hay pagos por revisar.</p>'}
+   ${otros.length ? `<details style="margin-top:8px"><summary>Pagos revisados (${otros.length})</summary>${tabla(otros)}</details>` : ''}
+   <details class="gcaja" ${U.cobroAb ? 'open' : ''} id="cobro-caja"><summary><h2>Datos de cobro y precios</h2></summary>
+   <form id="f-cobro">
+    <p class="sample" style="margin:0">Esto es lo que ven los docentes en «Renovar mi plan». Escríbelo tú mismo; ZauLink lo guarda en tu base de datos.</p>
+    <div class="campos4">
+     <label>Banco<input id="co-banco" value="${esc(C.banco)}" placeholder="Ej.: Banco Pichincha"></label>
+     <label>Tipo de cuenta<select id="co-tipo">${['', 'Ahorros', 'Corriente'].map(t => `<option ${t === C.tipo_cuenta ? 'selected' : ''} value="${t}">${t || '—'}</option>`).join('')}</select></label>
+     <label>Número de cuenta<input id="co-numero" value="${esc(C.numero)}" inputmode="numeric" autocomplete="off"></label>
+     <label>Titular<input id="co-titular" value="${esc(C.titular)}"></label>
+     <label>Cédula / RUC<input id="co-cedula" value="${esc(C.cedula)}" inputmode="numeric" autocomplete="off"></label>
+     <label>Celular de Deuna (opcional)<input id="co-dnum" value="${esc(C.deuna_numero)}" inputmode="tel"></label>
+    </div>
+    <div class="pg-qr-ed">${C.deuna_qr ? `<img src="${esc(C.deuna_qr)}" alt="QR de Deuna">` : '<span class="sample">Sin QR</span>'}<label>QR de Deuna (foto o captura del QR de cobro)<input type="file" id="co-qr" accept="image/*"></label>${C.deuna_qr ? '<button type="button" class="sm" id="co-qr-quitar">Quitar QR</button>' : ''}</div>
+    <div class="campos4">
+     <label>Básico anual ($)<input id="co-ba" type="number" min="0" step="0.01" value="${P.basico.anual}"></label>
+     <label>Básico mensual ($)<input id="co-bm" type="number" min="0" step="0.01" value="${P.basico.mensual}"></label>
+     <label>Pro anual ($)<input id="co-pa" type="number" min="0" step="0.01" value="${P.pro.anual}"></label>
+     <label>Pro mensual ($)<input id="co-pm" type="number" min="0" step="0.01" value="${P.pro.mensual}"></label>
+    </div>
+    <label class="check"><input type="checkbox" id="co-fa" ${P.fundador.activo ? 'checked' : ''}> Precio de fundador para el Pro anual</label>
+    <div class="row"><label style="flex:0 1 160px">Precio de fundador ($)<input id="co-fp" type="number" min="0" step="0.01" value="${P.fundador.anual}"></label><label style="flex:1 1 260px">Texto que ven los docentes<input id="co-ft" value="${esc(P.fundador.texto)}" maxlength="160"></label></div>
+    <label>Indicaciones adicionales (opcional)<textarea id="co-ind" rows="2" placeholder="Ej.: En el concepto de la transferencia escribe tu nombre.">${esc(C.indicaciones)}</textarea></label>
+    <button class="pri" style="justify-self:start">Guardar datos de cobro</button>
+   </form></details>
+  </div>`;
+}
+function leerQR(file) {
+  return new Promise((ok, mal) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => { const k = Math.min(1, 640 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/png')); };
+    img.onerror = () => { URL.revokeObjectURL(url); mal(new Error('No pude leer esa imagen')); }; img.src = url;
+  });
+}
+document.addEventListener('toggle', ev => { if (ev.target.id === 'cobro-caja') U.cobroAb = ev.target.open; }, true);
+document.addEventListener('change', async ev => {
+  if (ev.target.id !== 'co-qr' || !ev.target.files[0]) return;
+  try { U.qrNuevo = await leerQR(ev.target.files[0]); const box = ev.target.closest('.pg-qr-ed'); box.querySelector('img, .sample').outerHTML = `<img src="${U.qrNuevo}" alt="QR de Deuna">`; toast('QR listo: toca «Guardar datos de cobro»'); }
+  catch (e) { toast(e.message); }
+}, true);
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-pgaprobar],[data-pgrechazar],#co-qr-quitar'); if (!b || !esAdmin()) return;
+  if (b.id === 'co-qr-quitar') { U.qrNuevo = ''; b.closest('.pg-qr-ed').querySelector('img').outerHTML = '<span class="sample">Sin QR (guarda para confirmar)</span>'; b.remove(); return; }
+  const id = b.dataset.pgaprobar || b.dataset.pgrechazar, aprobar = !!b.dataset.pgaprobar;
+  const x = U.adPagos.find(p => p.id === id);
+  let nota = '';
+  if (!aprobar) { nota = prompt('Motivo (lo verá el docente):', 'No encontramos el depósito. Revisa el número de comprobante.'); if (nota == null) return; }
+  b.disabled = true;
+  try { const r = await api('/api/admin', { accion: 'pago_resolver', id, aprobar, nota });
+    toast(aprobar ? `✓ ${x?.docente?.nombre || 'Docente'}: Plan ${NOMBRE_PLAN[x?.plan]} hasta el ${fechaCorta(r.hasta)}` : 'Pago marcado como no confirmado');
+    U.admin = null; await cargarPagosAdmin(); vAdmin(); }
+  catch (e) { toast(e.message); b.disabled = false; }
+});
+document.addEventListener('submit', async ev => {
+  if (ev.target.id !== 'f-cobro') return; ev.preventDefault();
+  const v = id => $(id).value.trim(), n = id => Math.max(0, Number($(id).value) || 0);
+  const cambios = { banco: v('co-banco'), tipo_cuenta: v('co-tipo'), numero: v('co-numero'), titular: v('co-titular'), cedula: v('co-cedula'), deuna_numero: v('co-dnum'), indicaciones: v('co-ind'),
+    precios: { basico: { anual: n('co-ba'), mensual: n('co-bm') }, pro: { anual: n('co-pa'), mensual: n('co-pm') }, fundador: { activo: $('co-fa').checked, anual: n('co-fp'), texto: v('co-ft') } }, actualizado: new Date().toISOString() };
+  if (U.qrNuevo != null) cambios.deuna_qr = U.qrNuevo;
+  const btn = ev.target.querySelector('button.pri'); btn.disabled = true;
+  try { await q(sb.from('datos_cobro').update(cambios).eq('id', 1)); Object.assign(U.cobro, cambios); U.qrNuevo = null; U.cobroAb = true; toast('Datos de cobro guardados'); vAdmin(); }
+  catch (e) { toast(errorTxt(e)); btn.disabled = false; }
+}, true);
+
 // ---------- ADMIN ----------
 async function vAdmin() {
   if (!esAdmin()) { U.tab = 'panel'; return render(); }
   if (!U.admin) {
     app.innerHTML = '<div class="cargando">Cargando docentes…</div>';
-    try { U.admin = (await api('/api/admin', { accion: 'listar' })).docentes; U.adminInst = await api('/api/admin', { accion: 'inst_listar' }).catch(() => null); } catch (e) { app.innerHTML = `<div class="panel"><p class="nota">${esc(e.message)}</p></div>`; return; }
+    try { U.admin = (await api('/api/admin', { accion: 'listar' })).docentes; U.adminInst = await api('/api/admin', { accion: 'inst_listar' }).catch(() => null); await cargarPagosAdmin(); } catch (e) { app.innerHTML = `<div class="panel"><p class="nota">${esc(e.message)}</p></div>`; return; }
     if (U.tab !== 'admin') return;
+    return render();
   }
   const hoy = iso(new Date()), en1 = new Date(); en1.setFullYear(en1.getFullYear() + 1);
   const vig = d => d.activo && (!d.licencia_hasta || d.licencia_hasta >= hoy);
@@ -1266,7 +1447,7 @@ async function vAdmin() {
    </tbody></table></div>
    <p class="sample">Los cambios de licencia y estado se guardan solos. Deja la fecha vacía para una licencia sin vencimiento.</p>
    ${U.claveNueva ? `<p class="okmsg">Nueva contraseña de ${esc(U.claveNueva.email)}: <span style="font-family:ui-monospace,monospace;user-select:all">${esc(U.claveNueva.clave)}</span></p>` : ''}
-  </div></div>${adminInstPanel()}`;
+  </div></div>${adminPagosPanel()}${adminInstPanel()}`;
 }
 
 // Herramientas de Calificaciones: cada grupo recuerda si quedó abierto
@@ -1896,6 +2077,7 @@ function vBloqueado(m) {
    <ul>${PRO_ITEMS.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
    ${EN_PLAY ? `<p>Esta función está disponible en el <b>Plan Pro</b>. Si tu cuenta ya tiene el Plan Pro, cierra sesión y vuelve a entrar para actualizarla.</p>` : `<p>Para pasar al Plan Pro, comunícate con ${esc(c?.nombre || 'tu proveedor de ZauLink')}:</p>
    <div class="acciones">
+    ${puedePagar() ? '<button class="pri" data-irpago="pro">Pasar al Plan Pro</button>' : ''}
     ${tel ? `<a class="btn wa" href="https://wa.me/${tel}?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">Pedir por WhatsApp</a>` : ''}
     ${c?.correo ? `<a class="btn" href="mailto:${esc(c.correo)}?subject=${encodeURIComponent('Pasar al Plan Pro de ZauLink')}&body=${encodeURIComponent(texto)}">Pedir por correo</a>` : ''}
    </div>

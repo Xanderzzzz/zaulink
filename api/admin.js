@@ -98,6 +98,44 @@ export default async function handler(req, res) {
       return responder(res, 200, { ok: true });
     }
 
+    // ---- Pagos reportados por los docentes (SQL 21) ----
+    if (b.accion === 'pagos_listar') {
+      const { data, error } = await admin.from('pagos').select('*').order('creado', { ascending: false }).limit(60);
+      if (error) throw error;
+      const ids = [...new Set(data.map(x => x.docente_id))];
+      const { data: per } = ids.length ? await admin.from('perfiles').select('id,nombre,email,plan,licencia_hasta').in('id', ids) : { data: [] };
+      const m = Object.fromEntries((per || []).map(x => [x.id, x]));
+      return responder(res, 200, { ok: true, pagos: data.map(x => ({ ...x, docente: m[x.docente_id] || null })) });
+    }
+
+    if (b.accion === 'pago_resolver') {
+      if (!b.id) return responder(res, 400, { error: 'Falta el pago' });
+      const { data: pago, error: e1 } = await admin.from('pagos').select('*').eq('id', b.id).single();
+      if (e1) throw e1;
+      if (pago.estado !== 'pendiente') return responder(res, 400, { error: 'Este pago ya fue revisado' });
+      const nota = String(b.nota || '').slice(0, 300);
+      if (!b.aprobar) {
+        const { error } = await admin.from('pagos').update({ estado: 'rechazado', nota_admin: nota, revisado: new Date().toISOString() }).eq('id', b.id);
+        if (error) throw error;
+        return responder(res, 200, { ok: true });
+      }
+      const { data: doc, error: e2 } = await admin.from('perfiles').select('plan,licencia_hasta,modulos').eq('id', pago.docente_id).single();
+      if (e2) throw e2;
+      // Mismo plan: se suma desde el vencimiento (si aún no vence). Cambio de plan: empieza hoy.
+      const hoy = new Date().toISOString().slice(0, 10);
+      const base = doc.plan === pago.plan && doc.licencia_hasta && doc.licencia_hasta > hoy ? doc.licencia_hasta : hoy;
+      const d = new Date(base + 'T12:00:00Z');
+      if (pago.periodo === 'anual') d.setUTCFullYear(d.getUTCFullYear() + 1); else d.setUTCMonth(d.getUTCMonth() + 1);
+      const hasta = d.toISOString().slice(0, 10);
+      const cambios = { plan: pago.plan, licencia_hasta: hasta, activo: true };
+      if (doc.plan !== pago.plan) cambios.modulos = (doc.modulos || []).filter(m => FORMATOS.includes(m));
+      const { error: e3 } = await admin.from('perfiles').update(cambios).eq('id', pago.docente_id);
+      if (e3) throw e3;
+      const { error: e4 } = await admin.from('pagos').update({ estado: 'aprobado', nota_admin: nota, revisado: new Date().toISOString() }).eq('id', b.id);
+      if (e4) throw e4;
+      return responder(res, 200, { ok: true, hasta });
+    }
+
     if (b.accion === 'clave') {
       const password = String(b.password || '');
       if (!b.id || password.length < 8) return responder(res, 400, { error: 'La contraseña debe tener al menos 8 caracteres' });
@@ -111,6 +149,7 @@ export default async function handler(req, res) {
     console.error(err);
     const m = String(err.message || '');
     const col = m.match(/'(\w+)' column/);
+    if (/'?pagos'?|datos_cobro/.test(m) && /does not exist|schema cache|not find/i.test(m)) return responder(res, 500, { error: 'Falta crear las tablas de pagos: ejecuta en Supabase el archivo supabase/21_pagos.sql.' });
     if (/instituciones|inst_miembros|inst_cursos/.test(m) && /does not exist|schema cache|not find/i.test(m)) return responder(res, 500, { error: 'Falta crear las tablas del Plan Institucional: ejecuta en Supabase el archivo 19_plan_institucional.sql.' });
     if (/schema cache/i.test(m) && col) return responder(res, 500, { error: `Falta actualizar la base de datos (columna «${col[1]}»). Ejecuta en Supabase el archivo SQL más reciente de la carpeta supabase y, si persiste: notify pgrst, 'reload schema';` });
     responder(res, err.status || 500, { error: m || 'Error del servidor' });
