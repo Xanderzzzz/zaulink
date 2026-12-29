@@ -30,6 +30,8 @@ export default async function handler(req, res) {
     if (nombre.length < 5) return responder(res, 400, { error: 'Escribe tus nombres y apellidos' });
     if (!correoValido(email)) return responder(res, 400, { error: 'Correo no válido' });
     if (password.length < 8) return responder(res, 400, { error: 'La contraseña debe tener al menos 8 caracteres' });
+    if (!b.acepto || !b.autoriza) return responder(res, 400, { error: 'Debes aceptar los Términos y condiciones, la Política de privacidad y la declaración de autorización' });
+    const version = /^[0-9A-Za-z.\-]{1,20}$/.test(String(b.version || '')) ? String(b.version) : '';
 
     const admin = adminClient();
     // El registro solo funciona si ya se ejecutó el SQL 22 (si no, una cuenta nueva quedaría sin vencimiento)
@@ -44,7 +46,7 @@ export default async function handler(req, res) {
 
     const host = req.headers['x-forwarded-host'] || req.headers.host || 'zaulink.com';
     const redirectTo = `https://${host}/?bienvenida=1`;
-    let enlace = '';
+    let enlace = '', uid = null;
     const r1 = await admin.auth.admin.generateLink({ type: 'signup', email, password, options: { data: { nombre, origen: 'registro' }, redirectTo } });
     if (r1.error) {
       if (!/already|registered|exists/i.test(r1.error.message)) throw r1.error;
@@ -56,11 +58,18 @@ export default async function handler(req, res) {
       const r2 = await admin.auth.admin.generateLink({ type: 'magiclink', email, options: { redirectTo } });
       if (r2.error) throw r2.error;
       enlace = r2.data.properties.action_link;
+      uid = u.id;
     } else {
       enlace = r1.data.properties.action_link;
       if (institucion) await admin.from('perfiles').update({ institucion }).eq('id', r1.data.user.id);
+      uid = r1.data.user.id;
     }
 
+    // Prueba del consentimiento (SQL 24): versión aceptada, fecha del servidor y declaración de autorización
+    if (uid && version) {
+      const { error: eAc } = await admin.from('perfiles').update({ terminos_version: version, terminos_aceptados_en: new Date().toISOString(), declara_autorizacion: true }).eq('id', uid);
+      if (eAc && !/terminos_version|declara_autorizacion|terminos_aceptados_en/.test(eAc.message || '')) console.error('registro aceptación', eAc);
+    }
     const plan = conf.prueba_plan === 'pro' ? 'Pro' : 'Básico';
     const { t, h } = correoActivar(nombre, enlace, conf.prueba_dias, plan);
     const r = await fetch('https://api.resend.com/emails', {

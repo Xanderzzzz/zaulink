@@ -32,6 +32,9 @@ const genClave = () => { const a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVW
 const EN_APP = /ZauLinkApp/i.test(navigator.userAgent);
 // App instalada desde Google Play: no se muestran enlaces para comprar fuera de la tienda (política de pagos de Google).
 const EN_PLAY = /ZauLinkPlay/i.test(navigator.userAgent);
+// Versión vigente de Términos y Privacidad (cambiarla obliga a todos a aceptar de nuevo)
+const TERMINOS_VERSION = '2026-12-29';
+const DECLARACION = 'Declaro que registraré datos de mis estudiantes y sus representantes solo con fines educativos y con la autorización de mi institución, y que no registraré diagnósticos ni datos de salud.';
 const ES_ANDROID = /Android/i.test(navigator.userAgent), ES_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
 // Tarjeta para instalar la app de Android (solo en la web; nunca dentro de la app ni en iPhone)
 function tarjetaAndroid(corta) {
@@ -166,7 +169,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 86;
+const VERSION = 87;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -295,7 +298,8 @@ function vLogin() {
       <label>Institución educativa (opcional)<input id="r-inst" autocomplete="organization" maxlength="160"></label>
       <label>Contraseña (mínimo 8 caracteres)<input id="r-clave" type="password" autocomplete="new-password" minlength="8" required></label>
       <label class="reg-trampa" aria-hidden="true">Sitio web<input id="r-web" tabindex="-1" autocomplete="off"></label>
-      <label class="check"><input type="checkbox" id="r-acepto" required> Acepto la <a href="/privacidad" target="_blank" rel="noopener">política de privacidad</a></label>
+      <label class="check"><input type="checkbox" id="r-acepto" required> He leído y acepto los <a href="/terminos" target="_blank" rel="noopener">Términos y condiciones</a> y la <a href="/privacidad" target="_blank" rel="noopener">Política de privacidad</a>.</label>
+      <label class="check"><input type="checkbox" id="r-autoriza" required> ${DECLARACION}</label>
       <button class="pri">Crear mi cuenta</button>
       <button type="button" data-reg="login" style="border:0">Ya tengo cuenta: iniciar sesión</button></form>`}</div>`;
     return;
@@ -310,6 +314,7 @@ function vLogin() {
     <button type="button" id="l-olvido" style="border:0">Olvidé mi contraseña</button>
     <p class="sample" style="margin:0;text-align:center">¿Necesitas ayuda? <a href="mailto:soporte@zaulink.com">soporte@zaulink.com</a> · <a href="/privacidad">Privacidad</a></p>
     <div class="reg-cta"><span>¿Aún no tienes cuenta?</span><button type="button" data-reg="nuevo">Crear cuenta gratis</button></div>
+    <p class="sample legal-pie"><a href="/terminos" target="_blank" rel="noopener">Términos y condiciones</a> · <a href="/privacidad" target="_blank" rel="noopener">Política de privacidad</a></p>
     ${tarjetaAndroid(false)}
    </form></div>`;
 }
@@ -325,7 +330,8 @@ document.addEventListener('click', ev => {
 document.addEventListener('submit', async ev => {
   if (ev.target.id !== 'f-registro') return; ev.preventDefault(); ev.stopImmediatePropagation();
   const btn = ev.target.querySelector('button.pri'), v = id => $(id).value.trim();
-  const datos = { nombre: v('r-nombre'), email: v('r-correo').toLowerCase(), institucion: v('r-inst'), password: $('r-clave').value, web: v('r-web') };
+  const datos = { nombre: v('r-nombre'), email: v('r-correo').toLowerCase(), institucion: v('r-inst'), password: $('r-clave').value, web: v('r-web'), acepto: $('r-acepto').checked, autoriza: $('r-autoriza').checked, version: TERMINOS_VERSION };
+  if (!datos.acepto || !datos.autoriza) { toast('Debes aceptar los términos y la declaración para crear tu cuenta'); return; }
   if (datos.nombre.length < 5) { toast('Escribe tus nombres y apellidos'); return; }
   if (!correoOk(datos.email)) { toast('Revisa el correo'); return; }
   if (datos.password.length < 8) { toast('La contraseña debe tener al menos 8 caracteres'); return; }
@@ -384,9 +390,40 @@ function render() {
   const ini = (D.perfil.nombre || D.perfil.email || '?').replace(/^(lic|msc|mgs?|ing|dra?|prof)\.?\s+/i, '').split(/\s+/).slice(0, 2).map(x => x[0] || '').join('').toUpperCase();
   if ($('btn-perfil')) $('btn-perfil').textContent = ini;
   U.mas = false; if ($('mas')) $('mas').hidden = true;
+  if (faltaAceptar()) { vAceptar(); return; }
   ({ hoy: vHoy, panel: vPanel, notas: vNotas, informe: vInforme, reporte: vReporte, resumen: vResumen, atencion: vAtencion, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin, inst: vInst, pago: vPago }[U.tab] || vPanel)();
   programarGuia();
 }
+
+// ---------- TÉRMINOS Y PRIVACIDAD (SQL 24): cada docente acepta la versión vigente una vez ----------
+const faltaAceptar = () => !esAdmin() && D.perfil && 'terminos_version' in D.perfil && D.perfil.terminos_version !== TERMINOS_VERSION;
+function vAceptar() {
+  const nuevo = !D.perfil.terminos_version;
+  app.innerHTML = `<div class="panel acepta"><h2>${nuevo ? 'Antes de continuar' : 'Actualizamos nuestros términos'}</h2>
+   <p style="margin:0">${nuevo ? 'Para seguir usando ZauLink necesitamos que leas y aceptes nuestros documentos legales.' : 'Publicamos una nueva versión de nuestros documentos. Léelos y acéptalos para seguir usando ZauLink.'}</p>
+   <ul class="acepta-lista">
+    <li><b>Tú decides sobre los datos de tus estudiantes</b> (eres el responsable). ZauLink solo los guarda de forma segura para prestarte el servicio, sin venderlos ni usarlos para nada más.</li>
+    <li><b>Registra datos solo con fines educativos</b> y con autorización de tu institución. En «Grupo de atención» usa solo la etiqueta, nunca un diagnóstico.</li>
+    <li><b>Eres responsable de lo que envías</b> a los representantes. No se permiten mensajes masivos ni ajenos a la educación.</li>
+    <li><b>Descarga tus nóminas y notas</b> en Excel de vez en cuando y guarda tu propia copia.</li>
+    <li>Los planes se pagan por adelantado; si tu licencia vence, tus datos quedan en solo lectura.</li>
+   </ul>
+   <p style="margin:0">Lee los documentos completos: <a href="/terminos" target="_blank" rel="noopener">Términos y condiciones</a> · <a href="/privacidad" target="_blank" rel="noopener">Política de privacidad</a></p>
+   <form id="f-acepta">
+    <label class="check"><input type="checkbox" id="ac-term" required> He leído y acepto los Términos y condiciones y la Política de privacidad.</label>
+    <label class="check"><input type="checkbox" id="ac-aut" required> ${DECLARACION}</label>
+    <button class="pri">Aceptar y continuar</button>
+   </form></div>`;
+}
+document.addEventListener('submit', async ev => {
+  if (ev.target.id !== 'f-acepta') return; ev.preventDefault(); ev.stopImmediatePropagation();
+  const btn = ev.target.querySelector('button.pri'); btn.disabled = true;
+  try {
+    const en = await q(sb.rpc('aceptar_terminos', { version: TERMINOS_VERSION, autorizacion: $('ac-aut').checked }));
+    Object.assign(D.perfil, { terminos_version: TERMINOS_VERSION, terminos_aceptados_en: en, declara_autorizacion: true });
+    toast('Gracias. ¡Listo!'); render();
+  } catch (e) { toast(errorTxt(e)); btn.disabled = false; }
+}, true);
 
 // ---------- HOY: lo primero que ve el docente al entrar ----------
 function riesgoHoy() {
@@ -1078,6 +1115,7 @@ function vCursos() {
     </div>
     <button class="pri" style="justify-self:start">Guardar estudiante</button>
    </form>
+   ${ests.length ? `<button type="button" class="sm" data-nomxls="${c.id}" style="justify-self:start">Descargar nómina en Excel</button>` : ''}
    ${ests.length ? `<div class="scroll"><table class="stack nomina"><thead><tr><th>Estudiante</th><th>Representante</th><th>Correo</th><th>Teléfono</th><th>Grupo de atención</th><th></th></tr></thead><tbody>
    ${ests.map((e, n) => `<tr data-e="${e.id}"><td data-l="${n + 1}. Estudiante"><input data-f="nombre" value="${esc(e.nombre)}" placeholder="Estudiante" aria-label="Estudiante"></td><td data-l="Representante"><input data-f="representante" value="${esc(e.representante)}" placeholder="Representante" aria-label="Representante"></td><td data-l="Correo"><input data-f="correo" type="email" value="${esc(e.correo)}" placeholder="Correo" aria-label="Correo"></td><td data-l="Teléfono"><input data-f="telefono" inputmode="tel" value="${esc(e.telefono)}" placeholder="Teléfono" aria-label="Teléfono"></td><td data-l="Grupo de atención"><select data-f="grupo" aria-label="Grupo de atención"><option value="">—</option>${gruposDoc().map(g => `<option value="${g.k}" ${g.k === e.grupo ? 'selected' : ''}>${esc(g.s)} · ${esc(g.n)}</option>`).join('')}</select></td><td data-l=""><button class="sm" data-dele="${e.id}">${U.armado === 'e' + e.id ? '¿Seguro?' : 'Quitar'}</button><span class="ok-fila" data-ok="${e.id}"></span></td></tr>`).join('')}
    </tbody></table></div>
@@ -1222,7 +1260,7 @@ function panelGrupos() {
   const gs = U.gruposTmp || gruposDoc();
   return `<details class="gcaja" id="g-caja" ${U.gruposTmp || U.gAb ? 'open' : ''}><summary><h2>Grupos de atención</h2><span class="gres">${gs.map(g => `<span class="gchip" style="--gc:${COLORES_G[g.c] || COLORES_G.gris}">${esc(g.s)}</span>`).join('')}</span></summary>
    <form id="f-grupos">
-   <p class="sample">Para identificar a estudiantes con necesidades educativas o en situación de vulnerabilidad. Usa los nombres de tu institución (por ejemplo «Adaptación curricular grado 2»). Márcalos en la columna «Grupo de atención» de la nómina; su sigla aparece en Calificaciones, Comunicados y el Resumen. Solo se guarda el grupo, nunca un diagnóstico.</p>
+   <p class="sample">Para identificar a estudiantes con necesidades educativas o en situación de vulnerabilidad. Usa los nombres de tu institución (por ejemplo «Adaptación curricular grado 2»). Márcalos en la columna «Grupo de atención» de la nómina; su sigla aparece en Calificaciones, Comunicados y el Resumen. Solo se guarda el grupo, nunca un diagnóstico: márcalos únicamente con fines pedagógicos y según los registros del DECE o de tu institución.</p>
    <div class="glista">${gs.map((g, i) => `<div class="gfila" data-gi="${i}">
      <span class="gchip" style="--gc:${COLORES_G[g.c] || COLORES_G.gris}">${esc(g.s || '?')}</span>
      <label>Nombre<input data-gf="n" value="${esc(g.n)}" maxlength="60" required></label>
@@ -1516,7 +1554,7 @@ async function vAdmin() {
    <p style="margin:0">${U.admin.filter(vig).length} con licencia vigente · ${U.admin.reduce((s, d) => s + d.comunicados30, 0)} comunicados en los últimos 30 días.</p>
    <div class="scroll"><table class="stack"><thead><tr><th>Docente</th><th>Estado</th><th>Licencia hasta</th><th>Activo</th><th>Plan</th><th>Formatos</th><th>Institución</th><th>Estudiantes</th><th>Comunicados 30 días</th><th></th></tr></thead><tbody>
    ${U.admin.map(d => `<tr data-doc="${d.id}"><td><b>${esc(d.nombre || '(sin nombre)')}</b><br><small>${esc(d.email)}${d.rol === 'admin' ? ' · admin' : ''}</small></td>
-    <td><span class="estado ${vig(d) ? 'si' : 'no'}">${vig(d) ? 'Vigente' : 'Inactiva'}</span>${d.en_prueba ? `<br><span class="pg-est pendiente">Prueba${d.origen === 'registro' ? ' · se registró solo' : ''}</span>` : ''}</td>
+    <td><span class="estado ${vig(d) ? 'si' : 'no'}">${vig(d) ? 'Vigente' : 'Inactiva'}</span>${d.en_prueba ? `<br><span class="pg-est pendiente">Prueba${d.origen === 'registro' ? ' · se registró solo' : ''}</span>` : ''}${'terminos_version' in d && d.rol !== 'admin' ? `<br><small title="Términos y Política de privacidad">${d.terminos_aceptados_en ? `Aceptó términos ${esc(fechaCorta(d.terminos_aceptados_en.slice(0, 10)))}${d.terminos_version !== TERMINOS_VERSION ? ' (versión anterior)' : ''}` : 'Términos: pendiente'}</small>` : ''}</td>
     <td><input type="date" data-adm="licencia_hasta" value="${esc(d.licencia_hasta || '')}" aria-label="Licencia hasta"></td>
     <td><input type="checkbox" data-adm="activo" ${d.activo ? 'checked' : ''} aria-label="Activo"></td>
     <td>${d.rol === 'admin' ? '<small>todo incluido</small>' : `<select data-adm="plan" aria-label="Plan"><option value="basico" ${d.plan !== 'pro' ? 'selected' : ''}>Básico</option><option value="pro" ${d.plan === 'pro' ? 'selected' : ''}>Pro</option></select>`}</td>
@@ -2867,7 +2905,7 @@ function vistaAnual(c, a, ests) {
    <h2>${esc(asignatura(a)?.nombre || '')} · ${esc(curso(c)?.nombre || '')} · año lectivo</h2>
    <p class="sample" style="margin:0">Promedio final: promedio simple de los tres trimestres, truncado a dos decimales. Con un promedio final de 4,01 a 6,99 el estudiante rinde la <b>evaluación supletoria</b>; si obtiene 7,00 o más, su nota final se registra como 7,00.</p>
    ${filas.some(f => f.r) ? `<p style="margin:0">Aprueban: <b>${cuenta('aprobado')}</b>${niv === 'media' ? ` · Rinden supletorio: <b>${cuenta('supletorio')}</b>` : ''} · No alcanzan: <b>${cuenta('noaprueba')}</b>${cuenta('curso') ? ` · Año en curso: <b>${cuenta('curso')}</b>` : ''}</p>` : ''}
-   ${leyendaGrupos(estDe(c))}<div class="scroll cuadro"><table class="tnotas"><thead><tr><th class="fijo">Estudiante</th><th class="calc">1.er trim.</th><th class="calc">2.º trim.</th><th class="calc">3.er trim.</th><th class="calc">Promedio final</th>${niv === 'media' ? '<th class="calc">Supletorio</th>' : ''}<th class="calc">Nota final</th><th class="calc">Escala</th><th>Estado</th><th></th></tr></thead><tbody>
+   ${leyendaGrupos(ests)}<div class="scroll cuadro"><table class="tnotas"><thead><tr><th class="fijo">Estudiante</th><th class="calc">1.er trim.</th><th class="calc">2.º trim.</th><th class="calc">3.er trim.</th><th class="calc">Promedio final</th>${niv === 'media' ? '<th class="calc">Supletorio</th>' : ''}<th class="calc">Nota final</th><th class="calc">Escala</th><th>Estado</th><th></th></tr></thead><tbody>
    ${filas.map(({ e, ts, r }) => `<tr><td class="fijo">${nombreG(e)}</td>${ts.map(celdaT).join('')}${celdaT(r?.an)}
     ${niv === 'media' ? `<td class="cn">${r?.puedeSup ? `<input class="nota sup" data-sup="${e.id}" inputmode="decimal" value="${f2(r.sup)}" aria-label="Supletorio de ${esc(e.nombre)}">` : '<span class="sample">—</span>'}</td>` : ''}
     ${celdaT(r?.fin)}<td class="calc letra">${r ? esc(cualitativa(r.fin, F)?.sigla || '') : ''}</td>
@@ -3016,6 +3054,19 @@ async function insertarActs(filas) {
 
 // ---------- NOTAS DESDE EXCEL ----------
 const limpiaNombreArchivo = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ._-]+/g, ' ').replace(/\s+/g, ' ').trim();
+// Portabilidad: el docente descarga su nómina completa (incluye contactos y grupo de atención)
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-nomxls]'); if (!b) return;
+  const c = curso(b.dataset.nomxls); if (!c) return;
+  b.disabled = true;
+  try {
+    await cargarXLSX();
+    const filas = estDe(c.id).map((e, i) => ({ 'N.º': i + 1, Estudiante: e.nombre, Representante: e.representante || '', Correo: e.correo || '', 'Teléfono': e.telefono || '', 'Grupo de atención': grupoDe(e)?.n || '' }));
+    const ws = XLSX.utils.json_to_sheet(filas); ws['!cols'] = [{ wch: 5 }, { wch: 38 }, { wch: 32 }, { wch: 30 }, { wch: 14 }, { wch: 24 }];
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Nómina');
+    await guardarExcel(limpiaNombreArchivo(`Nómina ${c.nombre}`) + '.xlsx', wb);
+  } catch (e) { toast(errorTxt(e)); } finally { b.disabled = false; }
+});
 async function guardarExcel(nombre, wb) {
   const b64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
   const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

@@ -638,3 +638,9 @@ details.acc>summary h3{min-width:0}
 .bienv li.ok{color:#166534}
 .bienv li{display:flex;gap:6px;align-items:baseline}
 .enlace{display:inline;width:auto;border:0;background:none;padding:0;min-height:0;text-align:left;font:inherit;color:inherit;text-decoration:underline;cursor:pointer}
+/* Aceptación de términos */
+.acepta{max-width:720px;margin:0 auto;display:grid;gap:12px}
+.acepta-lista{margin:0;padding-left:20px;display:grid;gap:6px}
+#f-acepta{display:grid;gap:10px;margin-top:4px}
+#f-acepta .check,#f-registro .check{align-items:flex-start;line-height:1.4}
+.legal-pie{text-align:center;margin:4px 0 0}
