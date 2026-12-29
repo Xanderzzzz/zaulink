@@ -6,6 +6,12 @@ const MODULOS = ['calificaciones', 'cpp', 'sucre', 'amazonas', 'bolanos'];
 const FORMATOS = ['cpp', 'sucre', 'amazonas', 'bolanos'];
 const PLANES = ['basico', 'pro'];
 const fecha = s => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null);
+// Actualiza el perfil quitando la marca de prueba; si aún no existe esa columna (falta el SQL 22), lo hace sin ella.
+async function guardarPerfil(admin, id, cambios) {
+  let { error } = await admin.from('perfiles').update({ ...cambios, en_prueba: false }).eq('id', id);
+  if (error && /en_prueba/.test(error.message || '')) ({ error } = await admin.from('perfiles').update(cambios).eq('id', id));
+  if (error) throw error;
+}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return responder(res, 405, { error: 'Método no permitido' });
@@ -40,9 +46,10 @@ export default async function handler(req, res) {
         user_metadata: { nombre: String(b.nombre || '').slice(0, 120), licencia_hasta: fecha(b.licencia_hasta) || '' },
       });
       if (error) return responder(res, 400, { error: error.message.includes('already') ? 'Ya existe un usuario con ese correo' : error.message });
-      const extra = {}; if (PLANES.includes(b.plan)) extra.plan = b.plan;
+      // La licencia la pone siempre el administrador (la base de datos ya no la toma de los datos del registro)
+      const extra = { licencia_hasta: fecha(b.licencia_hasta) }; if (PLANES.includes(b.plan)) extra.plan = b.plan;
       if (Array.isArray(b.modulos)) extra.modulos = b.modulos.filter(m => MODULOS.includes(m));
-      if (Object.keys(extra).length) await admin.from('perfiles').update(extra).eq('id', data.user.id);
+      await guardarPerfil(admin, data.user.id, extra);
       return responder(res, 200, { ok: true, id: data.user.id });
     }
 
@@ -59,8 +66,8 @@ export default async function handler(req, res) {
       }
       if ('notas_admin' in b) cambios.notas_admin = String(b.notas_admin || '').slice(0, 1000);
       if ('modulos' in b) cambios.modulos = (Array.isArray(b.modulos) ? b.modulos : []).filter(m => MODULOS.includes(m));
-      const { error } = await admin.from('perfiles').update(cambios).eq('id', b.id);
-      if (error) throw error;
+      if ('licencia_hasta' in cambios || 'plan' in cambios) await guardarPerfil(admin, b.id, cambios);
+      else { const { error } = await admin.from('perfiles').update(cambios).eq('id', b.id); if (error) throw error; }
       return responder(res, 200, { ok: true });
     }
 
@@ -125,12 +132,12 @@ export default async function handler(req, res) {
       const hoy = new Date().toISOString().slice(0, 10);
       const base = doc.plan === pago.plan && doc.licencia_hasta && doc.licencia_hasta > hoy ? doc.licencia_hasta : hoy;
       const d = new Date(base + 'T12:00:00Z');
-      if (pago.periodo === 'anual') d.setUTCFullYear(d.getUTCFullYear() + 1); else d.setUTCMonth(d.getUTCMonth() + 1);
+      if (pago.periodo === 'anual') d.setUTCFullYear(d.getUTCFullYear() + 1);
+      else d.setUTCMonth(d.getUTCMonth() + (pago.periodo === 'semestral' ? 6 : 1));
       const hasta = d.toISOString().slice(0, 10);
       const cambios = { plan: pago.plan, licencia_hasta: hasta, activo: true };
       if (doc.plan !== pago.plan) cambios.modulos = (doc.modulos || []).filter(m => FORMATOS.includes(m));
-      const { error: e3 } = await admin.from('perfiles').update(cambios).eq('id', pago.docente_id);
-      if (e3) throw e3;
+      await guardarPerfil(admin, pago.docente_id, cambios);
       const { error: e4 } = await admin.from('pagos').update({ estado: 'aprobado', nota_admin: nota, revisado: new Date().toISOString() }).eq('id', b.id);
       if (e4) throw e4;
       return responder(res, 200, { ok: true, hasta });

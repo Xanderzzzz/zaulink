@@ -110,7 +110,10 @@ export default async function handler(req, res) {
       // Límite diario por docente (protege la cuota de correos de ZauLink)
       const esPro = perfil.rol === 'admin' || perfil.plan === 'pro';
       limite = esPro ? (parseInt(env('LIMITE_DIARIO', '150'), 10) || 150) : (parseInt(env('LIMITE_BASICO', '50'), 10) || 50);
+      const enPrueba = perfil.en_prueba && perfil.rol !== 'admin';
+      if (enPrueba) limite = Math.min(limite, parseInt(env('LIMITE_PRUEBA', '10'), 10) || 10);
       hoy = (await contarHoy('resend')) ?? (await contarHoy());
+      if (enPrueba && hoy >= limite) return responder(res, 429, { error: `Durante la prueba gratis puedes enviar ${limite} correos al día. Puedes seguir por WhatsApp o elegir tu plan en «Mi perfil».` });
       if (hoy >= limite) return responder(res, 429, { error: esPro
         ? `Llegaste al límite de ${limite} correos de hoy. Puedes seguir usando WhatsApp.`
         : `Llegaste al límite de ${limite} correos de hoy de tu plan Básico. Puedes seguir por WhatsApp o pasar al plan Pro.` });

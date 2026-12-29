@@ -96,6 +96,8 @@ function leerNomina(filas) {
 let CONTACTO = null, LIMITES = null, GMAIL_CONFIG = false, BETA = false;
 let sb = null, sesion = null;
 const D = { word: null, perfil: null, cursos: [], asignaturas: [], estudiantes: [], tipos: [], coms: [], actividades: [], alertas: [], notas: {}, mej: {}, sup: {}, ntri: {}, citas: [] };
+const BIENVENIDA = /[?&]bienvenida=1/.test(location.search);
+if (BIENVENIDA) history.replaceState(null, '', location.pathname + location.hash);
 const U = { plTab: 'comunicados', fmt: null, fmtCambios: false, fmtFoco: 'intro', nCurso: null, nAsig: null, nTri: 1, infEst: null, infVolver: null, infObs: {}, tab: 'hoy', cursoId: null, estId: null, asig: '', ex: {}, enviados: {}, enviando: null, ver: null, ultimo: null, curEd: null, tipoEd: null, resCurso: null, armado: '', recuperar: false, admin: null };
 
 const curso = id => D.cursos.find(c => c.id === id);
@@ -164,7 +166,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 81;
+const VERSION = 82;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -279,6 +281,25 @@ function vLogin() {
      <button class="pri">Guardar y entrar</button></form></div>`;
     return;
   }
+  const logo = `<h1>Zau<span style="background:var(--ink);color:var(--mint);padding:0 8px;border-radius:8px">Link</span>${BETA ? '<sup class="beta-grande">Beta</sup>' : ''}</h1>`;
+  if (U.registro) {
+    app.innerHTML = `<div class="login"><div class="lado">${logo}<p>Crea tu cuenta y prueba ZauLink gratis. No necesitas tarjeta.</p></div>
+    ${U.registro === 'listo' ? `<div class="reg-ok" role="status"><h2>Revisa tu correo</h2>
+      <p>Te enviamos un mensaje a <b>${esc(U.regCorreo || '')}</b> con el botón <b>«Activar mi cuenta»</b>. Ábrelo desde este mismo celular o computadora y entrarás directo a ZauLink.</p>
+      <p class="sample">¿No llega? Revisa la carpeta de Spam o Promociones. Puede tardar un par de minutos.</p>
+      <button type="button" class="pri" data-reg="login">Ya activé mi cuenta: iniciar sesión</button>
+      <button type="button" data-reg="otra" style="border:0">Me equivoqué de correo</button></div>`
+    : `<form id="f-registro"><h2>Crear cuenta gratis</h2>
+      <label>Nombres y apellidos<input id="r-nombre" autocomplete="name" maxlength="120" required placeholder="Ej.: Lic. María Pérez"></label>
+      <label>Correo<input id="r-correo" type="email" autocomplete="email" required></label>
+      <label>Institución educativa (opcional)<input id="r-inst" autocomplete="organization" maxlength="160"></label>
+      <label>Contraseña (mínimo 8 caracteres)<input id="r-clave" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label class="reg-trampa" aria-hidden="true">Sitio web<input id="r-web" tabindex="-1" autocomplete="off"></label>
+      <label class="check"><input type="checkbox" id="r-acepto" required> Acepto la <a href="/privacidad" target="_blank" rel="noopener">política de privacidad</a></label>
+      <button class="pri">Crear mi cuenta</button>
+      <button type="button" data-reg="login" style="border:0">Ya tengo cuenta: iniciar sesión</button></form>`}</div>`;
+    return;
+  }
   app.innerHTML = `<div class="login">
    <div class="lado"><h1>Zau<span style="background:var(--ink);color:var(--mint);padding:0 8px;border-radius:8px">Link</span>${BETA ? '<sup class="beta-grande">Beta</sup>' : ''}</h1>
     <p>Comunicados, convocatorias y notificaciones a los representantes de tus estudiantes, por correo y WhatsApp, con un solo toque.</p></div>
@@ -288,10 +309,34 @@ function vLogin() {
     <button class="pri" id="l-entrar">Entrar</button>
     <button type="button" id="l-olvido" style="border:0">Olvidé mi contraseña</button>
     <p class="sample" style="margin:0;text-align:center">¿Necesitas ayuda? <a href="mailto:soporte@zaulink.com">soporte@zaulink.com</a> · <a href="/privacidad">Privacidad</a></p>
-    <p class="sample">¿Aún no tienes cuenta? Solicítala en <a href="mailto:soporte@zaulink.com?subject=Quiero%20usar%20ZauLink">soporte@zaulink.com</a>.</p>
+    <div class="reg-cta"><span>¿Aún no tienes cuenta?</span><button type="button" data-reg="nuevo">Crear cuenta gratis</button></div>
     ${tarjetaAndroid(false)}
    </form></div>`;
 }
+
+// Registro propio con prueba gratis (api/registro + SQL 22)
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-reg]'); if (!b) return;
+  const k = b.dataset.reg;
+  U.registro = k === 'nuevo' || k === 'otra' ? 'form' : null;
+  vLogin(); (k === 'login' ? $('l-correo') : $('r-nombre'))?.focus();
+  if (k === 'login' && U.regCorreo) $('l-correo').value = U.regCorreo;
+});
+document.addEventListener('submit', async ev => {
+  if (ev.target.id !== 'f-registro') return; ev.preventDefault(); ev.stopImmediatePropagation();
+  const btn = ev.target.querySelector('button.pri'), v = id => $(id).value.trim();
+  const datos = { nombre: v('r-nombre'), email: v('r-correo').toLowerCase(), institucion: v('r-inst'), password: $('r-clave').value, web: v('r-web') };
+  if (datos.nombre.length < 5) { toast('Escribe tus nombres y apellidos'); return; }
+  if (!correoOk(datos.email)) { toast('Revisa el correo'); return; }
+  if (datos.password.length < 8) { toast('La contraseña debe tener al menos 8 caracteres'); return; }
+  btn.disabled = true; btn.textContent = 'Creando tu cuenta…';
+  try {
+    const r = await fetch('/api/registro', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'No se pudo crear la cuenta');
+    U.registro = 'listo'; U.regCorreo = datos.email; vLogin();
+  } catch (e) { toast(e.message); btn.disabled = false; btn.textContent = 'Crear mi cuenta'; }
+}, true);
 
 // ---------- navegación ----------
 const TABS = [['hoy', 'Hoy'], ['panel', 'Comunicados'], ['notas', 'Calificaciones'], ['atencion', 'Atención a padres'], ['cursos', 'Cursos y estudiantes'], ['plantillas', 'Plantillas'], ['resumen', 'Resumen']];
@@ -358,6 +403,18 @@ function riesgoHoy() {
   }
   return { n: ests.size, cursos: cursos.size };
 }
+// Bienvenida para quien se registró solo: los primeros pasos, mientras no tenga cursos
+function bienvenida() {
+  if (!D.perfil.en_prueba || U.sinBienvenida || lsGet('bienvenida_ok')) return '';
+  const dl = diasLicencia(), tieneCursos = D.cursos.length > 0, tieneEst = D.estudiantes.length > 0, envio = D.coms.length > 0;
+  if (tieneCursos && tieneEst && envio && !BIENVENIDA) return '';
+  const paso = (ok, t, attr) => `<li class="${ok ? 'ok' : ''}">${ok ? '✓' : '○'} ${attr && !ok ? `<button class="enlace" ${attr}>${t}</button>` : t}</li>`;
+  return `<div class="bienv"><div><b>¡Bienvenido/a a ZauLink!</b> Tienes ${dl != null && dl >= 0 ? `<b>${dl} día${dl === 1 ? '' : 's'}</b>` : 'unos días'} gratis del Plan ${esc(NOMBRE_PLAN[D.perfil.plan] || 'Pro')} para probar todo.</div>
+   <ol>${paso(tieneCursos, 'Crea tu curso y tus asignaturas', 'data-tab="cursos"')}${paso(tieneEst, 'Agrega tu nómina (puedes pegarla desde Excel)', 'data-tab="cursos"')}${paso(envio, 'Envía tu primer comunicado o convocatoria', 'data-tab="panel"')}</ol>
+   <div class="row" style="gap:8px">${puedePagar() ? '<button class="sm" data-irpago="">Ver planes y precios</button>' : ''}<button class="sm" data-bienv-cerrar="1" style="border:0">Ocultar</button></div></div>`;
+}
+document.addEventListener('click', ev => { if (ev.target.closest('[data-bienv-cerrar]')) { U.sinBienvenida = true; lsSet('bienvenida_ok', '1'); ev.target.closest('.bienv')?.remove(); } });
+
 function vHoy() {
   const h = new Date(), hoy = hoyISO(), nombre = (D.perfil.nombre || '').replace(/^(lic|msc|mgs?|ing|dra?|prof)\.?\s+/i, '').split(/\s+/)[0];
   const saludo = h.getHours() < 12 ? 'Buenos días' : h.getHours() < 19 ? 'Buenas tardes' : 'Buenas noches';
@@ -371,7 +428,7 @@ function vHoy() {
   const dl = diasLicencia();
   const pend = [
     esAdmin() && pagosPendAdmin() && ['naranja', `Revisar ${pagosPendAdmin()} pago${pagosPendAdmin() > 1 ? 's' : ''} de docentes`, 'admin'],
-    puedePagar() && licenciaOk() && dl != null && dl <= 15 && ['rojo', `Tu licencia vence ${dl <= 0 ? 'hoy' : `en ${dl} día${dl === 1 ? '' : 's'}`}: renuévala para no perder el acceso`, 'pago'],
+    puedePagar() && licenciaOk() && dl != null && dl <= 15 && ['rojo', D.perfil.en_prueba ? `Tu prueba gratis termina ${dl <= 0 ? 'hoy' : `en ${dl} día${dl === 1 ? '' : 's'}`}: elige tu plan para seguir usando ZauLink` : `Tu licencia vence ${dl <= 0 ? 'hoy' : `en ${dl} día${dl === 1 ? '' : 's'}`}: renuévala para no perder el acceso`, 'pago'],
     ...sinEntregar.map(n => ['rojo', `Entregar tus notas al tutor de <b>${esc(n)}</b>`, 'notas']),
     porMarcar.length && ['naranja', `Marcar la asistencia de ${porMarcar.length} cita${porMarcar.length > 1 ? 's' : ''} pasada${porMarcar.length > 1 ? 's' : ''}`, 'atencion'],
     riesgo?.n && ['rojo', `Revisar ${riesgo.n} estudiante${riesgo.n > 1 ? 's' : ''} con promedio bajo ${f2(umbral())}`, 'notas'],
@@ -390,6 +447,7 @@ function vHoy() {
   app.innerHTML = avisoLicencia() + `<div class="hoy">
   <div class="hoy-cab"><div><span class="hoy-fecha">${DIAS[h.getDay()]} ${h.getDate()} de ${MESES[h.getMonth()]}</span><h1>${nombre ? `${saludo}, ${esc(nombre)}` : 'Hoy'}</h1></div>
    <button class="pri hoy-nuevo" data-tab="panel">${ico('mas1', 18)}Nuevo comunicado</button></div>
+  ${bienvenida()}
   <div class="hoy-tarjetas">
    ${tarjeta('negra', 'Te visitan hoy', citas.length, citas.length ? citas.map(c => esc(c.hora || '')).filter(Boolean).join(' · ') || 'hoy' : 'Sin citas para hoy', 'atencion')}
    ${riesgo === null ? '' : tarjeta(riesgo?.n ? 'riesgo' : '', 'Estudiantes en riesgo', riesgo === undefined ? '…' : riesgo.n, riesgo === undefined ? 'Calculando…' : riesgo.n ? `en ${riesgo.cursos} curso${riesgo.cursos > 1 ? 's' : ''}` : 'Ninguno bajo ' + f2(umbral()), 'notas')}
@@ -504,7 +562,7 @@ document.addEventListener('click', ev => {
   else if (G.i < G.pasos.length - 1) { G.i++; pintarGuia(); } else cerrarGuia();
 }, true);
 document.addEventListener('keydown', ev => { if (U.guia && ev.key === 'Escape') { ev.preventDefault(); cerrarGuia(); } }, true);
-const avisoLicencia = () => licenciaOk() ? '' : `<div class="aviso mal"><span><b>Tu licencia no está activa${D.perfil.licencia_hasta ? ' (venció el ' + esc(fechaCorta(D.perfil.licencia_hasta)) + ')' : ''}.</b> Puedes ver tus datos, pero no enviar ni modificar. ${puedePagar() ? '' : 'Comunícate con tu proveedor de ZauLink para renovarla.'}</span>${puedePagar() ? '<button class="pri sm" data-irpago="">Renovar ahora</button>' : ''}</div>`;
+const avisoLicencia = () => licenciaOk() ? '' : D.perfil.en_prueba && D.perfil.activo && puedePagar() ? `<div class="aviso mal"><span><b>Tu prueba gratis terminó.</b> Tus datos siguen guardados. Elige tu plan para seguir enviando comunicados y registrando notas.</span><button class="pri sm" data-irpago="">Elegir mi plan</button></div>` : `<div class="aviso mal"><span><b>Tu licencia no está activa${D.perfil.licencia_hasta ? ' (venció el ' + esc(fechaCorta(D.perfil.licencia_hasta)) + ')' : ''}.</b> Puedes ver tus datos, pero no enviar ni modificar. ${puedePagar() ? '' : 'Comunícate con tu proveedor de ZauLink para renovarla.'}</span>${puedePagar() ? '<button class="pri sm" data-irpago="">Renovar ahora</button>' : ''}</div>`;
 
 // ---------- ATENCIÓN A PADRES (citas con representantes) ----------
 const ESTADO_CITA = { pendiente: 'Pendiente', asistio: 'Asistió', no_asistio: 'No asistió', reprogramada: 'Reprogramada' };
@@ -1239,13 +1297,14 @@ function vPerfil() {
 // ---------- PAGO: renovar o cambiar de plan (SQL 21) ----------
 // El docente elige plan, paga por transferencia o Deuna y reporta «Ya pagué»; el administrador lo aprueba
 // en Docentes y la licencia se extiende sola. En la versión de Google Play no se muestra (políticas de pago de Play).
-const PRECIOS_BASE = { basico: { anual: 30, mensual: 3.5 }, pro: { anual: 60, mensual: 6 }, fundador: { activo: false, anual: 45, texto: '' } };
+const PRECIOS_BASE = { basico: { anual: 30, semestral: 16, mensual: 3.5 }, pro: { anual: 60, semestral: 32, mensual: 6 }, fundador: { activo: false, anual: 45, semestral: 24, texto: '' } };
+const PERIODO_TXT = { anual: 'anual', semestral: 'en 2 pagos', mensual: 'mensual' };
 const usd = n => '$' + (Number(n) % 1 ? Number(n).toFixed(2) : Number(n));
 const ESTADO_PAGO = { pendiente: 'En revisión', aprobado: 'Confirmado', rechazado: 'No confirmado' };
 const preciosCobro = () => { const p = U.cobro?.precios || {}; return { basico: { ...PRECIOS_BASE.basico, ...p.basico }, pro: { ...PRECIOS_BASE.pro, ...p.pro }, fundador: { ...PRECIOS_BASE.fundador, ...p.fundador } }; };
 function precioDe(plan, periodo) {
   const P = preciosCobro();
-  if (plan === 'pro' && periodo === 'anual' && P.fundador.activo && Number(P.fundador.anual) > 0) return { monto: Number(P.fundador.anual), antes: Number(P.pro.anual) };
+  if (plan === 'pro' && periodo !== 'mensual' && P.fundador.activo && Number(P.fundador[periodo]) > 0) return { monto: Number(P.fundador[periodo]), antes: Number(P.pro[periodo]) };
   return { monto: Number(P[plan][periodo]), antes: null };
 }
 const puedePagar = () => !EN_PLAY && !esAdmin();
@@ -1269,10 +1328,10 @@ async function vPago() {
   const hayBanco = C.numero && C.banco, hayDeuna = !!C.deuna_qr;
   if (g.metodo === 'deuna' && !hayDeuna && hayBanco) g.metodo = 'transferencia';
   if (g.metodo === 'transferencia' && !hayBanco && hayDeuna) g.metodo = 'deuna';
-  const tarjeta = k => { const a = precioDe(k, 'anual'), m = precioDe(k, 'mensual');
+  const tarjeta = k => { const a = precioDe(k, 'anual'), m = precioDe(k, 'mensual'), se = precioDe(k, 'semestral');
     return `<button class="pg-plan" data-pgplan="${k}" aria-pressed="${g.plan === k}"><b>Plan ${NOMBRE_PLAN[k]}</b>
      <span class="pg-precio">${a.antes ? `<s>${usd(a.antes)}</s> ` : ''}${usd(a.monto)}<small> al año</small></span>
-     <small>o ${usd(m.monto)} al mes</small>
+     <small>o 2 pagos de ${usd(se.monto)} · o ${usd(m.monto)} al mes</small>
      <span class="pg-inc">${k === 'pro' ? 'Todo incluido: Calificaciones, SIEE, informes, Atención a padres, 150 correos al día' : 'Comunicados, convocatorias, Resumen y 50 correos al día'}</span></button>`; };
   const fila = (l, v, copiar) => v ? `<div class="pg-dato"><span>${l}</span><b>${esc(v)}</b>${copiar ? `<button type="button" class="sm" data-pgcopia="${esc(v)}">Copiar</button>` : ''}</div>` : '';
   const tel = CONTACTO?.telefono ? telefono(CONTACTO.telefono) : '';
@@ -1280,7 +1339,7 @@ async function vPago() {
   <div class="panel side"><h2>Mi plan</h2>
    <p style="margin:0"><b>Plan actual:</b> ${esc(NOMBRE_PLAN[p.plan] || 'Básico')}<br><b>Licencia:</b> ${licenciaOk() ? (p.licencia_hasta ? `vigente hasta el ${esc(fechaCorta(p.licencia_hasta))}${dl != null && dl <= 30 ? ` <span class="estado no">vence en ${dl} día${dl === 1 ? '' : 's'}</span>` : ''}` : 'vigente') : '<span class="estado no">no activa</span>'}</p>
    <h2 style="margin-top:10px">Mis pagos</h2>
-   ${U.misPagos.length ? `<ul class="pg-hist">${U.misPagos.map(x => `<li><span><b>${usd(x.monto)}</b> · Plan ${esc(NOMBRE_PLAN[x.plan])} ${x.periodo === 'anual' ? 'anual' : 'mensual'}<br><small>${esc(fechaCorta(x.fecha_pago))} · ${x.metodo === 'deuna' ? 'Deuna' : 'Transferencia'}${x.referencia ? ' · ' + esc(x.referencia) : ''}</small>${x.nota_admin ? `<br><small>${esc(x.nota_admin)}</small>` : ''}</span>
+   ${U.misPagos.length ? `<ul class="pg-hist">${U.misPagos.map(x => `<li><span><b>${usd(x.monto)}</b> · Plan ${esc(NOMBRE_PLAN[x.plan])} ${PERIODO_TXT[x.periodo] || x.periodo}<br><small>${esc(fechaCorta(x.fecha_pago))} · ${x.metodo === 'deuna' ? 'Deuna' : 'Transferencia'}${x.referencia ? ' · ' + esc(x.referencia) : ''}</small>${x.nota_admin ? `<br><small>${esc(x.nota_admin)}</small>` : ''}</span>
      <span class="pg-est ${x.estado}">${ESTADO_PAGO[x.estado]}</span>${x.estado === 'pendiente' ? `<button class="sm" data-pganula="${x.id}">${U.armado === 'pg' + x.id ? '¿Seguro?' : 'Anular'}</button>` : ''}</li>`).join('')}</ul>` : '<p class="sample" style="margin:0">Aún no has reportado pagos.</p>'}
   </div>
   <div class="panel">
@@ -1288,9 +1347,10 @@ async function vPago() {
    ${pend.length ? `<div class="aviso"><span><b>Tienes un pago en revisión.</b> Apenas se confirme, tu licencia se actualiza sola. No necesitas pagar otra vez.</span></div>` : ''}
    <p class="pg-paso"><span>1</span> Elige tu plan</p>
    <div class="pg-planes">${tarjeta('basico')}${tarjeta('pro')}</div>
-   <div class="seg" role="group" aria-label="Periodo"><button data-pgper="anual" aria-pressed="${g.periodo === 'anual'}">Anual</button><button data-pgper="mensual" aria-pressed="${g.periodo === 'mensual'}">Mensual</button></div>
-   ${g.plan === 'pro' && g.periodo === 'anual' && P.fundador.activo && P.fundador.texto ? `<p class="pg-fund">★ ${esc(P.fundador.texto)}</p>` : ''}
-   <div class="pg-total">Total a pagar: <b>${usd(pr.monto)}</b> <small>· Plan ${NOMBRE_PLAN[g.plan]} ${g.periodo === 'anual' ? 'por 1 año' : 'por 1 mes'}</small></div>
+   <div class="seg" role="group" aria-label="Forma de pago"><button data-pgper="anual" aria-pressed="${g.periodo === 'anual'}">Anual</button><button data-pgper="semestral" aria-pressed="${g.periodo === 'semestral'}">En 2 pagos</button><button data-pgper="mensual" aria-pressed="${g.periodo === 'mensual'}">Mensual</button></div>
+   ${g.plan === 'pro' && g.periodo !== 'mensual' && P.fundador.activo && P.fundador.texto ? `<p class="pg-fund">★ ${esc(P.fundador.texto)}</p>` : ''}
+   <div class="pg-total">${g.periodo === 'semestral' ? 'Pago de hoy' : 'Total a pagar'}: <b>${usd(pr.monto)}</b> <small>· Plan ${NOMBRE_PLAN[g.plan]} ${g.periodo === 'anual' ? 'por 1 año' : g.periodo === 'semestral' ? 'por 6 meses' : 'por 1 mes'}</small></div>
+   ${g.periodo === 'semestral' ? `<p class="sample" style="margin:0">Pagas ${usd(pr.monto)} ahora (6 meses) y otros ${usd(pr.monto)} antes de que se cumplan; ZauLink te avisa en «Hoy». Total: ${usd(pr.monto * 2)} al año${precioDe(g.plan, 'anual').monto < pr.monto * 2 ? ` (en un solo pago es ${usd(precioDe(g.plan, 'anual').monto)})` : ''}.</p>` : ''}
    ${p.plan !== g.plan && licenciaOk() && p.licencia_hasta ? `<p class="sample" style="margin:0">Al cambiar de plan, la nueva vigencia empieza el día en que se confirma tu pago.</p>` : ''}
    <p class="pg-paso"><span>2</span> Paga</p>
    ${!hayBanco && !hayDeuna ? `<p>Los datos de pago aún no están configurados. Comunícate con ${esc(CONTACTO?.nombre || 'tu proveedor de ZauLink')}${tel ? ` al WhatsApp +${esc(tel)}` : ''}.</p>` : `
@@ -1304,7 +1364,7 @@ async function vPago() {
     <label>Fecha del pago<input id="pg-fecha" type="date" value="${iso(new Date())}" max="${iso(new Date())}"></label>
     <button class="pri">Ya pagué ${usd(pr.monto)}</button>
    </form>
-   ${U.pgOk ? `<div class="okmsg pg-ok"><b>✓ Listo, recibimos tu reporte.</b> Apenas se confirme el pago, tu licencia se actualiza sola.${tel ? ` Para que sea más rápido, envía la foto del comprobante por WhatsApp:<br><a class="btn wa" style="margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/${tel}?text=${encodeURIComponent(`Hola, soy ${p.nombre || p.email} (${p.email}). Pagué ZauLink Plan ${NOMBRE_PLAN[U.pgOk.plan]} ${U.pgOk.periodo} por ${usd(U.pgOk.monto)} (${U.pgOk.metodo === 'deuna' ? 'Deuna' : 'transferencia'}${U.pgOk.referencia ? ', ref. ' + U.pgOk.referencia : ''}). Adjunto el comprobante.`)}">Enviar comprobante por WhatsApp</a>` : ''}</div>` : ''}`}
+   ${U.pgOk ? `<div class="okmsg pg-ok"><b>✓ Listo, recibimos tu reporte.</b> Apenas se confirme el pago, tu licencia se actualiza sola.${tel ? ` Para que sea más rápido, envía la foto del comprobante por WhatsApp:<br><a class="btn wa" style="margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/${tel}?text=${encodeURIComponent(`Hola, soy ${p.nombre || p.email} (${p.email}). Pagué ZauLink Plan ${NOMBRE_PLAN[U.pgOk.plan]} ${PERIODO_TXT[U.pgOk.periodo]} por ${usd(U.pgOk.monto)} (${U.pgOk.metodo === 'deuna' ? 'Deuna' : 'transferencia'}${U.pgOk.referencia ? ', ref. ' + U.pgOk.referencia : ''}). Adjunto el comprobante.`)}">Enviar comprobante por WhatsApp</a>` : ''}</div>` : ''}`}
   </div></div>`;
 }
 document.addEventListener('click', async ev => {
@@ -1341,12 +1401,12 @@ function adminPagosPanel() {
   const L = U.adPagos || [], pend = L.filter(x => x.estado === 'pendiente'), otros = L.filter(x => x.estado !== 'pendiente').slice(0, 15);
   const C = U.cobro || {}, P = preciosCobro();
   const fila = x => `<tr data-pago="${x.id}"><td><b>${esc(x.docente?.nombre || '(sin nombre)')}</b><br><small>${esc(x.docente?.email || '')}</small></td>
-    <td>Plan ${esc(NOMBRE_PLAN[x.plan])} ${x.periodo}<br><small>Actual: ${esc(NOMBRE_PLAN[x.docente?.plan] || '—')}${x.docente?.licencia_hasta ? ' hasta ' + esc(fechaCorta(x.docente.licencia_hasta)) : ''}</small></td>
+    <td>Plan ${esc(NOMBRE_PLAN[x.plan])} ${PERIODO_TXT[x.periodo] || x.periodo}${x.periodo === 'semestral' ? ' (6 meses)' : ''}<br><small>Actual: ${esc(NOMBRE_PLAN[x.docente?.plan] || '—')}${x.docente?.licencia_hasta ? ' hasta ' + esc(fechaCorta(x.docente.licencia_hasta)) : ''}</small></td>
     <td class="n"><b>${usd(x.monto)}</b></td><td>${x.metodo === 'deuna' ? 'Deuna' : 'Transferencia'}<br><small>${esc(x.referencia)} · ${esc(fechaCorta(x.fecha_pago))}</small></td>
     <td>${x.estado === 'pendiente' ? `<div class="row" style="gap:6px"><button class="sm pri" data-pgaprobar="${x.id}">Aprobar</button><button class="sm" data-pgrechazar="${x.id}">Rechazar</button></div>` : `<span class="pg-est ${x.estado}">${ESTADO_PAGO[x.estado]}</span>${x.nota_admin ? `<br><small>${esc(x.nota_admin)}</small>` : ''}`}</td></tr>`;
   const tabla = arr => `<div class="scroll"><table class="stack"><thead><tr><th>Docente</th><th>Plan</th><th>Monto</th><th>Pago</th><th></th></tr></thead><tbody>${arr.map(fila).join('')}</tbody></table></div>`;
   return `<div class="panel" id="ad-pagos"><h2>Pagos por revisar (${pend.length})</h2>
-   ${pend.length ? tabla(pend) + '<p class="sample">Verifica el depósito en tu banco o en Deuna antes de aprobar. Al aprobar, ZauLink pone el plan y extiende la licencia 1 año o 1 mes (desde el vencimiento si es el mismo plan y aún no vence; desde hoy si cambia de plan).</p>' : '<p style="margin:0">No hay pagos por revisar.</p>'}
+   ${pend.length ? tabla(pend) + '<p class="sample">Verifica el depósito en tu banco o en Deuna antes de aprobar. Al aprobar, ZauLink pone el plan y extiende la licencia 1 año, 6 meses (pago en 2 partes) o 1 mes (desde el vencimiento si es el mismo plan y aún no vence; desde hoy si cambia de plan).</p>' : '<p style="margin:0">No hay pagos por revisar.</p>'}
    ${otros.length ? `<details style="margin-top:8px"><summary>Pagos revisados (${otros.length})</summary>${tabla(otros)}</details>` : ''}
    <details class="gcaja" ${U.cobroAb ? 'open' : ''} id="cobro-caja"><summary><h2>Datos de cobro y precios</h2></summary>
    <form id="f-cobro">
@@ -1362,12 +1422,17 @@ function adminPagosPanel() {
     <div class="pg-qr-ed">${C.deuna_qr ? `<img src="${esc(C.deuna_qr)}" alt="QR de Deuna">` : '<span class="sample">Sin QR</span>'}<label>QR de Deuna (foto o captura del QR de cobro)<input type="file" id="co-qr" accept="image/*"></label>${C.deuna_qr ? '<button type="button" class="sm" id="co-qr-quitar">Quitar QR</button>' : ''}</div>
     <div class="campos4">
      <label>Básico anual ($)<input id="co-ba" type="number" min="0" step="0.01" value="${P.basico.anual}"></label>
+     <label>Básico, cada uno de 2 pagos ($)<input id="co-bs" type="number" min="0" step="0.01" value="${P.basico.semestral}"></label>
      <label>Básico mensual ($)<input id="co-bm" type="number" min="0" step="0.01" value="${P.basico.mensual}"></label>
      <label>Pro anual ($)<input id="co-pa" type="number" min="0" step="0.01" value="${P.pro.anual}"></label>
+     <label>Pro, cada uno de 2 pagos ($)<input id="co-ps" type="number" min="0" step="0.01" value="${P.pro.semestral}"></label>
      <label>Pro mensual ($)<input id="co-pm" type="number" min="0" step="0.01" value="${P.pro.mensual}"></label>
     </div>
-    <label class="check"><input type="checkbox" id="co-fa" ${P.fundador.activo ? 'checked' : ''}> Precio de fundador para el Pro anual</label>
-    <div class="row"><label style="flex:0 1 160px">Precio de fundador ($)<input id="co-fp" type="number" min="0" step="0.01" value="${P.fundador.anual}"></label><label style="flex:1 1 260px">Texto que ven los docentes<input id="co-ft" value="${esc(P.fundador.texto)}" maxlength="160"></label></div>
+    <label class="check"><input type="checkbox" id="co-fa" ${P.fundador.activo ? 'checked' : ''}> Precio de fundador para el Pro (anual y en 2 pagos)</label>
+    <div class="row"><label style="flex:0 1 150px">Fundador anual ($)<input id="co-fp" type="number" min="0" step="0.01" value="${P.fundador.anual}"></label><label style="flex:0 1 190px">Fundador, cada uno de 2 pagos ($)<input id="co-fs" type="number" min="0" step="0.01" value="${P.fundador.semestral}"></label><label style="flex:1 1 260px">Texto que ven los docentes<input id="co-ft" value="${esc(P.fundador.texto)}" maxlength="160"></label></div>
+    ${'prueba_dias' in C ? `<h3 style="margin:8px 0 0">Registro y prueba gratis</h3>
+    <label class="check"><input type="checkbox" id="co-reg" ${C.registro_abierto ? 'checked' : ''}> Permitir que los docentes creen su cuenta solos («Crear cuenta gratis»)</label>
+    <div class="row"><label style="flex:0 1 160px">Días de prueba<input id="co-pd" type="number" min="1" max="60" value="${C.prueba_dias}"></label><label style="flex:0 1 200px">Plan durante la prueba<select id="co-pp"><option value="pro" ${C.prueba_plan === 'pro' ? 'selected' : ''}>Pro</option><option value="basico" ${C.prueba_plan === 'basico' ? 'selected' : ''}>Básico</option></select></label></div>` : ''}
     <label>Indicaciones adicionales (opcional)<textarea id="co-ind" rows="2" placeholder="Ej.: En el concepto de la transferencia escribe tu nombre.">${esc(C.indicaciones)}</textarea></label>
     <button class="pri" style="justify-self:start">Guardar datos de cobro</button>
    </form></details>
@@ -1404,7 +1469,8 @@ document.addEventListener('submit', async ev => {
   if (ev.target.id !== 'f-cobro') return; ev.preventDefault();
   const v = id => $(id).value.trim(), n = id => Math.max(0, Number($(id).value) || 0);
   const cambios = { banco: v('co-banco'), tipo_cuenta: v('co-tipo'), numero: v('co-numero'), titular: v('co-titular'), cedula: v('co-cedula'), deuna_numero: v('co-dnum'), indicaciones: v('co-ind'),
-    precios: { basico: { anual: n('co-ba'), mensual: n('co-bm') }, pro: { anual: n('co-pa'), mensual: n('co-pm') }, fundador: { activo: $('co-fa').checked, anual: n('co-fp'), texto: v('co-ft') } }, actualizado: new Date().toISOString() };
+    precios: { basico: { anual: n('co-ba'), semestral: n('co-bs'), mensual: n('co-bm') }, pro: { anual: n('co-pa'), semestral: n('co-ps'), mensual: n('co-pm') }, fundador: { activo: $('co-fa').checked, anual: n('co-fp'), semestral: n('co-fs'), texto: v('co-ft') } }, actualizado: new Date().toISOString() };
+  if ($('co-pd')) Object.assign(cambios, { registro_abierto: $('co-reg').checked, prueba_dias: Math.min(60, Math.max(1, Math.round(n('co-pd')) || 7)), prueba_plan: v('co-pp') });
   if (U.qrNuevo != null) cambios.deuna_qr = U.qrNuevo;
   const btn = ev.target.querySelector('button.pri'); btn.disabled = true;
   try { await q(sb.from('datos_cobro').update(cambios).eq('id', 1)); Object.assign(U.cobro, cambios); U.qrNuevo = null; U.cobroAb = true; toast('Datos de cobro guardados'); vAdmin(); }
@@ -1436,7 +1502,7 @@ async function vAdmin() {
    <p style="margin:0">${U.admin.filter(vig).length} con licencia vigente · ${U.admin.reduce((s, d) => s + d.comunicados30, 0)} comunicados en los últimos 30 días.</p>
    <div class="scroll"><table class="stack"><thead><tr><th>Docente</th><th>Estado</th><th>Licencia hasta</th><th>Activo</th><th>Plan</th><th>Formatos</th><th>Institución</th><th>Estudiantes</th><th>Comunicados 30 días</th><th></th></tr></thead><tbody>
    ${U.admin.map(d => `<tr data-doc="${d.id}"><td><b>${esc(d.nombre || '(sin nombre)')}</b><br><small>${esc(d.email)}${d.rol === 'admin' ? ' · admin' : ''}</small></td>
-    <td><span class="estado ${vig(d) ? 'si' : 'no'}">${vig(d) ? 'Vigente' : 'Inactiva'}</span></td>
+    <td><span class="estado ${vig(d) ? 'si' : 'no'}">${vig(d) ? 'Vigente' : 'Inactiva'}</span>${d.en_prueba ? `<br><span class="pg-est pendiente">Prueba${d.origen === 'registro' ? ' · se registró solo' : ''}</span>` : ''}</td>
     <td><input type="date" data-adm="licencia_hasta" value="${esc(d.licencia_hasta || '')}" aria-label="Licencia hasta"></td>
     <td><input type="checkbox" data-adm="activo" ${d.activo ? 'checked' : ''} aria-label="Activo"></td>
     <td>${d.rol === 'admin' ? '<small>todo incluido</small>' : `<select data-adm="plan" aria-label="Plan"><option value="basico" ${d.plan !== 'pro' ? 'selected' : ''}>Básico</option><option value="pro" ${d.plan === 'pro' ? 'selected' : ''}>Pro</option></select>`}</td>
