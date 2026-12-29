@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 78;
+const VERSION = 79;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -772,9 +772,9 @@ function vPanel() {
   <div class="pick">
    <h2>Comunicados</h2>
    <div><b class="lbl">Curso / paralelo</b><div class="cursos">${D.cursos.map(x => `<button data-cursel="${x.id}" aria-pressed="${x.id === U.cursoId}">${esc(x.nombre)}</button>`).join('')}</div></div>
-   <label>Estudiante<select id="p-est"><option value="">Elige un estudiante</option>${estDe(U.cursoId).map(x => { const n = conteo(x.id); return `<option value="${x.id}" ${x.id === U.estId ? 'selected' : ''}>${esc(x.nombre)}${n ? ` · ${n} novedad${n > 1 ? 'es' : ''}` : ''}</option>`; }).join('')}</select></label>
+   <label>Estudiante<select id="p-est"><option value="">Elige un estudiante</option>${estDe(U.cursoId).map(x => { const n = conteo(x.id); return `<option value="${x.id}" ${x.id === U.estId ? 'selected' : ''}>${esc(x.nombre)}${grupoDe(x) ? ` (${esc(grupoDe(x).s)})` : ''}${n ? ` · ${n} novedad${n > 1 ? 'es' : ''}` : ''}</option>`; }).join('')}</select></label>
    <label>Asignatura / módulo<select id="p-asig"><option value="">${D.asignaturas.length ? 'Elige la asignatura' : 'Agrega asignaturas en «Cursos y estudiantes»'}</option>${D.asignaturas.map(a => `<option ${a.nombre === U.asig ? 'selected' : ''}>${esc(a.nombre)}</option>`).join('')}</select></label>
-   <div class="contacto">${e ? `<span><b>Representante:</b> ${esc(e.representante || 'sin registrar')}</span><span><b>Correo:</b> ${esc(correo || 'sin registrar')}</span><span><b>WhatsApp:</b> ${esc(tel ? '+' + tel : 'sin registrar')}</span>` : '<span>Elige un estudiante para ver los datos de su representante.</span>'}</div>
+   <div class="contacto">${e ? `${grupoDe(e) ? `<span>${chipG(e, true)}</span>` : ''}<span><b>Representante:</b> ${esc(e.representante || 'sin registrar')}</span><span><b>Correo:</b> ${esc(correo || 'sin registrar')}</span><span><b>WhatsApp:</b> ${esc(tel ? '+' + tel : 'sin registrar')}</span>` : '<span>Elige un estudiante para ver los datos de su representante.</span>'}</div>
    ${verCPP() && convPendientes().length ? `<button class="conv-aviso" data-convir="1">🖨 ${convPendientes().length} convocatoria${convPendientes().length === 1 ? '' : 's'} por imprimir · Ver e imprimir</button>` : ''}
    <p class="sample">${gmailActivo() ? `Se envían desde tu Gmail (${esc(U.correo.email)}) · ` : ''}<b>Correos de hoy: ${correosHoy()} de ${limiteCorreos()}</b>${esPro() || gmailActivo() ? '' : ' (plan Básico)'} · WhatsApp sin límite.</p>
    <p class="sample">Toca «Enviar correo» en el comunicado que corresponda; luego, si quieres, «WhatsApp» para enviar el mismo mensaje. Todo queda registrado en el Resumen.</p>
@@ -846,7 +846,7 @@ function resPorEstudiante(ests) {
     const chips = Object.entries(porT).sort((a, b) => b[1] - a[1]);
     const abierto = U.resAb === e.id || U.resEst === e.id;
     return `<details class="acc res-est" data-resacc="${e.id}" ${abierto ? 'open' : ''}>
-     <summary class="acc-h"><span class="res-n"><b>${esc(e.nombre)}</b>${chips.length ? `<small>${chips.slice(0, 2).map(([t, n]) => `${n} ${esc(t)}`).join(' · ')}${chips.length > 2 ? ' · …' : ''}</small>` : '<small>Sin novedades</small>'}</span>${tot ? `<span class="badge ${chips.some(([, n]) => n >= 2) ? 'rep' : 'neutro'}">${tot}</span>` : ''}</summary>
+     <summary class="acc-h"><span class="res-n"><b>${esc(e.nombre)} ${chipG(e)}</b>${chips.length ? `<small>${chips.slice(0, 2).map(([t, n]) => `${n} ${esc(t)}`).join(' · ')}${chips.length > 2 ? ' · …' : ''}</small>` : '<small>Sin novedades</small>'}</span>${tot ? `<span class="badge ${chips.some(([, n]) => n >= 2) ? 'rep' : 'neutro'}">${tot}</span>` : ''}</summary>
      <div class="acc-b">
       ${chips.length ? `<div class="rep-chips">${chips.map(([t, n]) => `<span class="${n >= 2 ? 'hi' : ''}"><b>${n}</b> ${esc(t)}</span>`).join('')}</div>
       <ul class="hist">${coms.slice(0, 15).map(h => `<li><span>${esc(nomT(h))}<br><small>${esc(medioTxt(h))} · ${esc(fecha(h))}</small></span></li>`).join('')}</ul>
@@ -1014,8 +1014,8 @@ function vCursos() {
     </div>
     <button class="pri" style="justify-self:start">Guardar estudiante</button>
    </form>
-   ${ests.length ? `<div class="scroll"><table class="stack nomina"><thead><tr><th>Estudiante</th><th>Representante</th><th>Correo</th><th>Teléfono</th><th></th></tr></thead><tbody>
-   ${ests.map((e, n) => `<tr data-e="${e.id}"><td data-l="${n + 1}. Estudiante"><input data-f="nombre" value="${esc(e.nombre)}" placeholder="Estudiante" aria-label="Estudiante"></td><td data-l="Representante"><input data-f="representante" value="${esc(e.representante)}" placeholder="Representante" aria-label="Representante"></td><td data-l="Correo"><input data-f="correo" type="email" value="${esc(e.correo)}" placeholder="Correo" aria-label="Correo"></td><td data-l="Teléfono"><input data-f="telefono" inputmode="tel" value="${esc(e.telefono)}" placeholder="Teléfono" aria-label="Teléfono"></td><td data-l=""><button class="sm" data-dele="${e.id}">${U.armado === 'e' + e.id ? '¿Seguro?' : 'Quitar'}</button><span class="ok-fila" data-ok="${e.id}"></span></td></tr>`).join('')}
+   ${ests.length ? `<div class="scroll"><table class="stack nomina"><thead><tr><th>Estudiante</th><th>Representante</th><th>Correo</th><th>Teléfono</th><th>Grupo de atención</th><th></th></tr></thead><tbody>
+   ${ests.map((e, n) => `<tr data-e="${e.id}"><td data-l="${n + 1}. Estudiante"><input data-f="nombre" value="${esc(e.nombre)}" placeholder="Estudiante" aria-label="Estudiante"></td><td data-l="Representante"><input data-f="representante" value="${esc(e.representante)}" placeholder="Representante" aria-label="Representante"></td><td data-l="Correo"><input data-f="correo" type="email" value="${esc(e.correo)}" placeholder="Correo" aria-label="Correo"></td><td data-l="Teléfono"><input data-f="telefono" inputmode="tel" value="${esc(e.telefono)}" placeholder="Teléfono" aria-label="Teléfono"></td><td data-l="Grupo de atención"><select data-f="grupo" aria-label="Grupo de atención"><option value="">—</option>${gruposDoc().map(g => `<option value="${g.k}" ${g.k === e.grupo ? 'selected' : ''}>${esc(g.s)} · ${esc(g.n)}</option>`).join('')}</select></td><td data-l=""><button class="sm" data-dele="${e.id}">${U.armado === 'e' + e.id ? '¿Seguro?' : 'Quitar'}</button><span class="ok-fila" data-ok="${e.id}"></span></td></tr>`).join('')}
    </tbody></table></div>
    <p class="sample">Para corregir un dato, cámbialo en la tabla: se guarda al salir de la casilla y verás «✓ Guardado».</p>` : '<p class="vacio">Este curso aún no tiene estudiantes. Agrégalos arriba o sube tu archivo de Excel.</p>'}
    <h2 style="margin-top:12px">Subir archivo de Excel</h2>
@@ -1142,6 +1142,53 @@ function panelGmail() {
   return `<div class="panel" id="panel-gmail"><h2>Enviar desde mi Gmail</h2>${cuerpo}</div>`;
 }
 
+// ---------- GRUPOS DE ATENCIÓN (SQL 20): NEE, ajustes razonables, adaptación curricular, vulnerabilidad ----------
+// Cada docente define sus grupos (nombre, sigla, color); se marca a cada estudiante en su nómina.
+const COLORES_G = { azul: '#1d4ed8', morado: '#6d28d9', naranja: '#b45309', verde: '#047857', rosa: '#be185d', gris: '#4b5563' };
+const GRUPOS_BASE = [{ k: 'ar', n: 'Ajustes razonables', s: 'AR', c: 'azul' }, { k: 'ac', n: 'Adaptación curricular', s: 'AC', c: 'morado' }, { k: 'v', n: 'Vulnerabilidad', s: 'V', c: 'naranja' }];
+const gruposDoc = () => Array.isArray(D.perfil?.grupos) && D.perfil.grupos.length ? D.perfil.grupos : (lsGet('grupos') ? JSON.parse(lsGet('grupos')) : GRUPOS_BASE);
+const grupoDe = e => e?.grupo ? gruposDoc().find(g => g.k === e.grupo) || null : null;
+const chipG = (e, largo) => { const g = grupoDe(e); return g ? `<span class="gchip" style="--gc:${COLORES_G[g.c] || COLORES_G.gris}" title="${esc(g.n)}">${esc(largo ? g.n : g.s)}</span>` : ''; };
+const nombreG = e => esc(e?.nombre || '') + (grupoDe(e) ? ' ' + chipG(e) : '');
+function leyendaGrupos(ests) {
+  const usados = gruposDoc().filter(g => ests.some(e => e.grupo === g.k)); if (!usados.length) return '';
+  return `<div class="gley">${usados.map(g => `<span><span class="gchip" style="--gc:${COLORES_G[g.c] || COLORES_G.gris}">${esc(g.s)}</span> ${esc(g.n)} (${ests.filter(e => e.grupo === g.k).length})</span>`).join('')}<small>Recuerda evaluar y calificar según su ajuste o adaptación.</small></div>`;
+}
+function panelGrupos() {
+  const gs = U.gruposTmp || gruposDoc();
+  return `<form class="panel" id="f-grupos"><h2>Grupos de atención</h2>
+   <p class="sample">Para identificar a los estudiantes con necesidades educativas o en situación de vulnerabilidad. Ponles el nombre que use tu institución (por ejemplo «Adaptación curricular grado 2»). Se marcan en <b>Cursos y estudiantes</b> y se ven con su sigla en Calificaciones, Comunicados y el Resumen. Solo se guarda el grupo, nunca un diagnóstico.</p>
+   <div class="glista">${gs.map((g, i) => `<div class="gfila" data-gi="${i}">
+     <span class="gchip" style="--gc:${COLORES_G[g.c] || COLORES_G.gris}">${esc(g.s || '?')}</span>
+     <label>Nombre<input data-gf="n" value="${esc(g.n)}" maxlength="60" required></label>
+     <label>Sigla<input data-gf="s" value="${esc(g.s)}" maxlength="4" required style="text-transform:uppercase"></label>
+     <label>Color<select data-gf="c">${Object.keys(COLORES_G).map(c => `<option value="${c}" ${c === g.c ? 'selected' : ''}>${c[0].toUpperCase() + c.slice(1)}</option>`).join('')}</select></label>
+     <button type="button" class="sm x" data-gquitar="${i}" aria-label="Quitar grupo ${esc(g.n)}">Quitar</button></div>`).join('')}</div>
+   <div class="row"><button type="button" class="sm" id="g-agregar">+ Agregar grupo</button><button class="pri">Guardar grupos</button></div>
+  </form>`;
+}
+function leerGruposForm() {
+  return [...document.querySelectorAll('#f-grupos .gfila')].map(f => {
+    const v = k => f.querySelector(`[data-gf="${k}"]`).value.trim(), i = Number(f.dataset.gi), prev = (U.gruposTmp || gruposDoc())[i];
+    return { k: prev?.k || 'g' + Math.random().toString(36).slice(2, 7), n: v('n') || 'Grupo', s: (v('s') || v('n').slice(0, 2)).toUpperCase().slice(0, 4), c: v('c') };
+  });
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b || !D.perfil) return;
+  if (b.id === 'g-agregar') { const gs = leerGruposForm(); gs.push({ k: 'g' + Math.random().toString(36).slice(2, 7), n: 'Nuevo grupo', s: 'NG', c: 'verde' }); U.gruposTmp = gs; vPerfilGrupos(gs); return; }
+  if (b.dataset.gquitar != null) { const gs = leerGruposForm(); gs.splice(Number(b.dataset.gquitar), 1); vPerfilGrupos(gs); return; }
+});
+function vPerfilGrupos(gs) { U.gruposTmp = gs; const f = $('f-grupos'); if (f) f.outerHTML = panelGrupos(); $('f-grupos')?.querySelector('.gfila:last-child input')?.focus(); }
+document.addEventListener('submit', async ev => {
+  if (ev.target.id !== 'f-grupos') return; ev.preventDefault();
+  const gs = leerGruposForm(), btn = ev.target.querySelector('button.pri'); btn.disabled = true;
+  try {
+    if ('grupos' in D.perfil) await q(sb.from('perfiles').update({ grupos: gs }).eq('id', D.perfil.id));
+    else lsSet('grupos', JSON.stringify(gs));
+    D.perfil.grupos = gs; U.gruposTmp = null; toast('Grupos guardados'); vPerfil();
+  } catch (e) { toast(errorTxt(e)); btn.disabled = false; }
+}, true);
+
 function vPerfil() {
   const p = D.perfil;
   app.innerHTML = avisoLicencia() + `<div class="two">
@@ -1173,6 +1220,7 @@ function vPerfil() {
    <button class="pri" style="justify-self:start">Guardar perfil</button>
   </form>
   ${verCPP() ? panelFirma() : '<div></div>'}
+  ${panelGrupos()}
   <form class="panel" id="f-clave">
    <h2>Cambiar contraseña</h2>
    <label>Nueva contraseña (mínimo 8 caracteres)<input id="pf-clave" type="password" autocomplete="new-password" minlength="8"></label>
@@ -2351,7 +2399,8 @@ async function nomBuscar() {
       const r = promTri(c.id, a.id, s.tri, e.id); if (!r || r.p >= umbral()) continue;
       const k = nomClave(e.id, a.id), ya = s.filas.find(f => f.k === k);
       if (ya) { ya.nota = r.p; continue; }
-      s.filas.push({ k, est: e.id, asig: a.id, nota: r.p, bajo: true, socio: false, nee: false, otros: '' }); nuevos++;
+      const gn = grupoDe(e)?.n || '';
+      s.filas.push({ k, est: e.id, asig: a.id, nota: r.p, bajo: true, socio: /vulnerab|socioemoc/i.test(gn), nee: !!gn && !/vulnerab|socioemoc/i.test(gn), otros: '' }); nuevos++;
     }
   }
   nomOrdenar(); s.buscado = true;
@@ -2379,7 +2428,7 @@ function vNomina() {
   const s = nomEstado(), cal = modulo('calificaciones');
   const ests = estDe(s.aCurso);
   const fila = f => { const e = estudiante(f.est);
-    return `<tr><td><b>${esc(e?.nombre || '(eliminado)')}</b><br><small>${esc(curso(e?.curso_id)?.nombre || '')}</small></td><td>${esc(asignatura(f.asig)?.nombre || '—')}</td>
+    return `<tr><td><b>${esc(e?.nombre || '(eliminado)')}</b> ${chipG(e)}<br><small>${esc(curso(e?.curso_id)?.nombre || '')}</small></td><td>${esc(asignatura(f.asig)?.nombre || '—')}</td>
      <td class="num">${f.nota != null ? f2(f.nota) : '—'}</td>
      ${NOM_MOT.map(([m]) => `<td class="num"><input type="checkbox" data-nomchk="${esc(f.k)}|${m}" ${f[m] ? 'checked' : ''} aria-label="${m}"></td>`).join('')}
      <td><input data-nomotros="${esc(f.k)}" value="${esc(f.otros || '')}" placeholder="Especifique"></td>
@@ -2484,8 +2533,8 @@ function vNotas() {
    ${vistaNotasArchivo()}
    ${bloqueImportadas(c, a, t, ests, acts.length)}
    ${panelMejora()}
-   ${acts.length ? `<div class="scroll cuadro"><table class="tnotas"><thead><tr><th class="fijo" rowspan="2">Estudiante</th>${fila1}<th class="calc" rowspan="2">Nota trimestre</th><th class="calc" rowspan="2">Escala</th><th rowspan="2"></th></tr><tr>${fila2}</tr></thead><tbody>
-   ${ests.map(e => `<tr data-fila="${e.id}"><td class="fijo">${esc(e.nombre)}</td>${grupos.map(([k, v]) => v.map(x => celda(x, e)).join('') + `<td class="calc" data-${pcol(k)}="${e.id}"></td>`).join('')}${conF ? `<td class="calc" data-pf="${e.id}"></td>` : ''}<td class="calc fuerte" data-pt="${e.id}"></td><td class="calc letra" data-pl="${e.id}"></td><td><button class="sm" data-informe="${e.id}">Informe</button></td></tr>`).join('')}
+   ${leyendaGrupos(ests)}${acts.length ? `<div class="scroll cuadro"><table class="tnotas"><thead><tr><th class="fijo" rowspan="2">Estudiante</th>${fila1}<th class="calc" rowspan="2">Nota trimestre</th><th class="calc" rowspan="2">Escala</th><th rowspan="2"></th></tr><tr>${fila2}</tr></thead><tbody>
+   ${ests.map(e => `<tr data-fila="${e.id}"><td class="fijo">${nombreG(e)}</td>${grupos.map(([k, v]) => v.map(x => celda(x, e)).join('') + `<td class="calc" data-${pcol(k)}="${e.id}"></td>`).join('')}${conF ? `<td class="calc" data-pf="${e.id}"></td>` : ''}<td class="calc fuerte" data-pt="${e.id}"></td><td class="calc letra" data-pl="${e.id}"></td><td><button class="sm" data-informe="${e.id}">Informe</button></td></tr>`).join('')}
    </tbody></table></div>
    <p class="sample">Escribe la nota y pasa a la siguiente con Enter. Se guarda sola. <b>Desde tu Excel:</b> copia la columna de notas (o varias columnas) y pégala en la casilla del primer estudiante; se reparte hacia abajo sola. Promedios truncados a dos decimales, sin redondeo. En rojo, los menores a ${f2(umbral())}.</p>
    <p class="sample">${refModo() === 'insumo' ? `<b>Refuerzo pedagógico por insumo</b>: con «+ Refuerzo» bajo una lección, tarea o taller se agrega su columna de refuerzo; esa nota se promedia con la del insumo${niv === 'media' ? ', hasta 7,00' : ''}. Llénala solo a quienes rindieron el refuerzo. (Se cambia en Mi perfil.)` : `<b>Refuerzo pedagógico</b> (Anexo 13): con «+ Refuerzo pedagógico» se agrega al parcial una columna más; la nota de refuerzo se promedia con las notas <b>menores a 7,00</b> del parcial${niv === 'media' ? ' (ese resultado llega hasta 7,00, marcado con ↓)' : ''} y luego con las demás notas del parcial. Llénala solo a quienes rindieron el refuerzo.`}<br>El botón <b>+</b> junto a la nota del examen registra la <b>mejora directa</b> (7,00 a 8,99, tope 9,00) o la <b>mejora con refuerzo pedagógico</b> (hasta 6,99, tope 7,00). El proyecto interdisciplinar no tiene mejora.</p>`
@@ -2554,8 +2603,8 @@ function vistaAnual(c, a, ests) {
    <h2>${esc(asignatura(a)?.nombre || '')} · ${esc(curso(c)?.nombre || '')} · año lectivo</h2>
    <p class="sample" style="margin:0">Promedio final: promedio simple de los tres trimestres, truncado a dos decimales. Con un promedio final de 4,01 a 6,99 el estudiante rinde la <b>evaluación supletoria</b>; si obtiene 7,00 o más, su nota final se registra como 7,00.</p>
    ${filas.some(f => f.r) ? `<p style="margin:0">Aprueban: <b>${cuenta('aprobado')}</b>${niv === 'media' ? ` · Rinden supletorio: <b>${cuenta('supletorio')}</b>` : ''} · No alcanzan: <b>${cuenta('noaprueba')}</b>${cuenta('curso') ? ` · Año en curso: <b>${cuenta('curso')}</b>` : ''}</p>` : ''}
-   <div class="scroll cuadro"><table class="tnotas"><thead><tr><th class="fijo">Estudiante</th><th class="calc">1.er trim.</th><th class="calc">2.º trim.</th><th class="calc">3.er trim.</th><th class="calc">Promedio final</th>${niv === 'media' ? '<th class="calc">Supletorio</th>' : ''}<th class="calc">Nota final</th><th class="calc">Escala</th><th>Estado</th><th></th></tr></thead><tbody>
-   ${filas.map(({ e, ts, r }) => `<tr><td class="fijo">${esc(e.nombre)}</td>${ts.map(celdaT).join('')}${celdaT(r?.an)}
+   ${leyendaGrupos(estDe(c))}<div class="scroll cuadro"><table class="tnotas"><thead><tr><th class="fijo">Estudiante</th><th class="calc">1.er trim.</th><th class="calc">2.º trim.</th><th class="calc">3.er trim.</th><th class="calc">Promedio final</th>${niv === 'media' ? '<th class="calc">Supletorio</th>' : ''}<th class="calc">Nota final</th><th class="calc">Escala</th><th>Estado</th><th></th></tr></thead><tbody>
+   ${filas.map(({ e, ts, r }) => `<tr><td class="fijo">${nombreG(e)}</td>${ts.map(celdaT).join('')}${celdaT(r?.an)}
     ${niv === 'media' ? `<td class="cn">${r?.puedeSup ? `<input class="nota sup" data-sup="${e.id}" inputmode="decimal" value="${f2(r.sup)}" aria-label="Supletorio de ${esc(e.nombre)}">` : '<span class="sample">—</span>'}</td>` : ''}
     ${celdaT(r?.fin)}<td class="calc letra">${r ? esc(cualitativa(r.fin, F)?.sigla || '') : ''}</td>
     <td>${r ? `<span class="estado ${r.estado === 'aprobado' ? 'si' : r.estado === 'curso' ? '' : 'no'}">${ESTADO[r.estado]}</span>` : '—'}</td>
@@ -3396,7 +3445,8 @@ document.addEventListener('click', async ev => {
     if (s.filas.some(f => f.k === k)) { toast('Ya está en la nómina con esa asignatura'); return; }
     const e = estudiante(est); let nota = null;
     if (modulo('calificaciones')) { try { await cargarNotas(e.curso_id); nota = promTri(e.curso_id, asig, s.tri, est)?.p ?? null; } catch {} }
-    s.filas.push({ k, est, asig, nota, bajo: nota != null && nota < umbral(), socio: false, nee: false, otros: '' }); nomOrdenar(); vNomina(); toast('Agregado: ' + e.nombre); return;
+    const gn = grupoDe(e)?.n || '';
+    s.filas.push({ k, est, asig, nota, bajo: nota != null && nota < umbral(), socio: /vulnerab|socioemoc/i.test(gn), nee: !!gn && !/vulnerab|socioemoc/i.test(gn), otros: '' }); nomOrdenar(); vNomina(); toast('Agregado: ' + e.nombre); return;
   }
   if (d.nomquitar) { U.nom.filas = U.nom.filas.filter(f => f.k !== d.nomquitar); vNomina(); return; }
   if (b.id === 'nom-ver') { cppVista(false, nomWord); return; }

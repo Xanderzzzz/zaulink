@@ -568,3 +568,13 @@ details.acc>summary h3{min-width:0}
 .badge.neutro{background:var(--card);color:var(--ink);border:1px solid var(--line)}
 .rep-chips span.hi{background:light-dark(#fde4e1,#4a1714);color:light-dark(#8f1d14,#ffb4ab)}
 @media (max-width:999px){.res-two>.side{order:2}}
+/* Grupos de atención */
+.gchip{display:inline-block;vertical-align:1px;margin-inline-start:4px;padding:0 6px;border-radius:6px;background:var(--gc);color:#fff;font:700 11px/18px Inter,system-ui,sans-serif;letter-spacing:.02em;white-space:nowrap}
+.gley{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:13.5px;padding:8px 12px;border:1px dashed var(--line);border-radius:10px;margin-bottom:10px}
+.gley .gchip{margin:0}
+.gley small{color:var(--mute);flex-basis:100%}
+.glista{display:grid;gap:10px}
+.gfila{display:grid;grid-template-columns:auto minmax(0,2fr) 80px minmax(0,1fr) auto;gap:8px;align-items:end}
+.gfila>.gchip{margin:0 0 12px}
+@media(max-width:640px){.gfila{grid-template-columns:auto 1fr 1fr}.gfila label:first-of-type{grid-column:2/-1}}
+.nomina select[data-f]{min-height:40px;font-size:14px}
