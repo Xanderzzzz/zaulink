@@ -164,7 +164,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 79;
+const VERSION = 80;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -1000,6 +1000,7 @@ function vCursos() {
    <h2 style="margin-top:12px">Asignaturas / módulos</h2>
    <div class="chipsel">${D.asignaturas.map(a => `<span>${esc(a.nombre)}<button data-delasig="${a.id}" aria-label="Quitar ${esc(a.nombre)}">✕</button></span>`).join('') || '<span class="vacio" style="border:0;padding:0">Aún no hay asignaturas.</span>'}</div>
    <form id="f-asig" class="row"><label>Nueva asignatura<input id="nueva-asig" placeholder="Ej.: Instalaciones eléctricas"></label><button class="pri">Agregar</button></form>
+   ${panelGrupos()}
   </div>
   <div class="panel">${c ? `
    <div class="row"><label>Nombre del curso / paralelo<input id="c-nombre" value="${esc(c.nombre)}"></label><button id="c-guardar">Guardar nombre</button><button id="c-borrar">${U.armado === 'curso' ? '¿Seguro? Se borra con su nómina' : 'Eliminar curso'}</button></div>
@@ -1156,16 +1157,17 @@ function leyendaGrupos(ests) {
 }
 function panelGrupos() {
   const gs = U.gruposTmp || gruposDoc();
-  return `<form class="panel" id="f-grupos"><h2>Grupos de atención</h2>
-   <p class="sample">Para identificar a los estudiantes con necesidades educativas o en situación de vulnerabilidad. Ponles el nombre que use tu institución (por ejemplo «Adaptación curricular grado 2»). Se marcan en <b>Cursos y estudiantes</b> y se ven con su sigla en Calificaciones, Comunicados y el Resumen. Solo se guarda el grupo, nunca un diagnóstico.</p>
+  return `<details class="gcaja" id="g-caja" ${U.gruposTmp || U.gAb ? 'open' : ''}><summary><h2>Grupos de atención</h2><span class="gres">${gs.map(g => `<span class="gchip" style="--gc:${COLORES_G[g.c] || COLORES_G.gris}">${esc(g.s)}</span>`).join('')}</span></summary>
+   <form id="f-grupos">
+   <p class="sample">Para identificar a estudiantes con necesidades educativas o en situación de vulnerabilidad. Usa los nombres de tu institución (por ejemplo «Adaptación curricular grado 2»). Márcalos en la columna «Grupo de atención» de la nómina; su sigla aparece en Calificaciones, Comunicados y el Resumen. Solo se guarda el grupo, nunca un diagnóstico.</p>
    <div class="glista">${gs.map((g, i) => `<div class="gfila" data-gi="${i}">
      <span class="gchip" style="--gc:${COLORES_G[g.c] || COLORES_G.gris}">${esc(g.s || '?')}</span>
      <label>Nombre<input data-gf="n" value="${esc(g.n)}" maxlength="60" required></label>
      <label>Sigla<input data-gf="s" value="${esc(g.s)}" maxlength="4" required style="text-transform:uppercase"></label>
      <label>Color<select data-gf="c">${Object.keys(COLORES_G).map(c => `<option value="${c}" ${c === g.c ? 'selected' : ''}>${c[0].toUpperCase() + c.slice(1)}</option>`).join('')}</select></label>
-     <button type="button" class="sm x" data-gquitar="${i}" aria-label="Quitar grupo ${esc(g.n)}">Quitar</button></div>`).join('')}</div>
+     <button type="button" class="gx" data-gquitar="${i}" aria-label="Quitar grupo ${esc(g.n)}" title="Quitar grupo">✕</button></div>`).join('')}</div>
    <div class="row"><button type="button" class="sm" id="g-agregar">+ Agregar grupo</button><button class="pri">Guardar grupos</button></div>
-  </form>`;
+  </form></details>`;
 }
 function leerGruposForm() {
   return [...document.querySelectorAll('#f-grupos .gfila')].map(f => {
@@ -1178,14 +1180,15 @@ document.addEventListener('click', ev => {
   if (b.id === 'g-agregar') { const gs = leerGruposForm(); gs.push({ k: 'g' + Math.random().toString(36).slice(2, 7), n: 'Nuevo grupo', s: 'NG', c: 'verde' }); U.gruposTmp = gs; vPerfilGrupos(gs); return; }
   if (b.dataset.gquitar != null) { const gs = leerGruposForm(); gs.splice(Number(b.dataset.gquitar), 1); vPerfilGrupos(gs); return; }
 });
-function vPerfilGrupos(gs) { U.gruposTmp = gs; const f = $('f-grupos'); if (f) f.outerHTML = panelGrupos(); $('f-grupos')?.querySelector('.gfila:last-child input')?.focus(); }
+function vPerfilGrupos(gs) { U.gruposTmp = gs; const f = $('g-caja'); if (f) f.outerHTML = panelGrupos(); $('f-grupos')?.querySelector('.gfila:last-child input')?.focus(); }
+document.addEventListener('toggle', ev => { if (ev.target.id === 'g-caja') U.gAb = ev.target.open; }, true);
 document.addEventListener('submit', async ev => {
   if (ev.target.id !== 'f-grupos') return; ev.preventDefault();
   const gs = leerGruposForm(), btn = ev.target.querySelector('button.pri'); btn.disabled = true;
   try {
     if ('grupos' in D.perfil) await q(sb.from('perfiles').update({ grupos: gs }).eq('id', D.perfil.id));
     else lsSet('grupos', JSON.stringify(gs));
-    D.perfil.grupos = gs; U.gruposTmp = null; toast('Grupos guardados'); vPerfil();
+    D.perfil.grupos = gs; U.gruposTmp = null; U.gAb = true; toast('Grupos guardados'); render();
   } catch (e) { toast(errorTxt(e)); btn.disabled = false; }
 }, true);
 
@@ -1220,7 +1223,6 @@ function vPerfil() {
    <button class="pri" style="justify-self:start">Guardar perfil</button>
   </form>
   ${verCPP() ? panelFirma() : '<div></div>'}
-  ${panelGrupos()}
   <form class="panel" id="f-clave">
    <h2>Cambiar contraseña</h2>
    <label>Nueva contraseña (mínimo 8 caracteres)<input id="pf-clave" type="password" autocomplete="new-password" minlength="8"></label>

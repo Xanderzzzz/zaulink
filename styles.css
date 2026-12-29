@@ -574,7 +574,20 @@ details.acc>summary h3{min-width:0}
 .gley .gchip{margin:0}
 .gley small{color:var(--mute);flex-basis:100%}
 .glista{display:grid;gap:10px}
-.gfila{display:grid;grid-template-columns:auto minmax(0,2fr) 80px minmax(0,1fr) auto;gap:8px;align-items:end}
-.gfila>.gchip{margin:0 0 12px}
-@media(max-width:640px){.gfila{grid-template-columns:auto 1fr 1fr}.gfila label:first-of-type{grid-column:2/-1}}
+.gcaja{margin-top:14px;border-top:1px solid var(--line);padding-top:6px}
+.gcaja>summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 0}
+.gcaja>summary::-webkit-details-marker{display:none}
+.gcaja>summary h2{margin:0;flex:1 1 auto}
+.gcaja>summary::after{content:'▾';font-size:14px;transition:transform .2s}
+.gcaja[open]>summary::after{transform:rotate(180deg)}
+.gres .gchip{margin:0 2px 0 0}
+#f-grupos{display:grid;gap:10px}
+.gfila{display:grid;grid-template-columns:auto 64px minmax(0,1fr) auto;gap:6px 8px;align-items:end;padding-bottom:10px;border-bottom:1px dashed var(--line)}
+.gfila>.gchip{margin:0 0 12px;grid-row:1;grid-column:1}
+.gfila>label:nth-of-type(1){grid-row:1;grid-column:2/4}
+.gfila>.gx{grid-row:1;grid-column:4;margin-bottom:6px}
+.gfila>label:nth-of-type(2){grid-row:2;grid-column:2}
+.gfila>label:nth-of-type(3){grid-row:2;grid-column:3/5}
+.gx{width:36px;height:36px;padding:0;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:15px;cursor:pointer}
+.gx:hover{border-color:#b91c1c;color:#b91c1c}
 .nomina select[data-f]{min-height:40px;font-size:14px}
