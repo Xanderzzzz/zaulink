@@ -169,7 +169,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 87;
+const VERSION = 88;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -243,6 +243,7 @@ async function cargarTodo(silencioso) {
     D.citasOk = !!citas;
     await cargarConvs();
     await cargarInst().catch(() => {});
+    await cargarAsis(true);
     if (esAdmin() && !silencioso) cargarPagosAdmin().then(() => { if (pagosPendAdmin() && U.tab === 'hoy' && !document.querySelector('input:focus,textarea:focus')) render(); });
     if (silencioso) {
       U.cursoId = curso(U.cursoId) ? U.cursoId : cursos[0]?.id || null;
@@ -345,12 +346,13 @@ document.addEventListener('submit', async ev => {
 }, true);
 
 // ---------- navegación ----------
-const TABS = [['hoy', 'Hoy'], ['panel', 'Comunicados'], ['notas', 'Calificaciones'], ['atencion', 'Atención a padres'], ['cursos', 'Cursos y estudiantes'], ['plantillas', 'Plantillas'], ['resumen', 'Resumen']];
+const TABS = [['hoy', 'Hoy'], ['panel', 'Comunicados'], ['notas', 'Calificaciones'], ['asistencia', 'Asistencia'], ['atencion', 'Atención a padres'], ['cursos', 'Cursos y estudiantes'], ['plantillas', 'Plantillas'], ['resumen', 'Resumen']];
 // Íconos de línea (mismo trazo, color del texto)
 const ICO = {
   hoy: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9.5Z"/>',
   panel: '<path d="M4 5h16v11H8l-4 4V5Z"/>',
   notas: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  asistencia: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="m7.5 9 1.5 1.5L11.5 8M7.5 15l1.5 1.5 2.5-2.5M14 9.5h3M14 15.5h3"/>',
   atencion: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   cursos: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 5.5a3 3 0 0 1 0 5.8M18.5 14.8c1.6.8 2.6 2.5 3 5.2"/>',
   plantillas: '<path d="M6 3h9l4 4v14H6V3Z"/><path d="M14 3v5h5"/>',
@@ -370,12 +372,12 @@ const ICO = {
 const ico = (k, t = 20) => `<svg class="ic" width="${t}" height="${t}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k] || ''}</svg>`;
 const TAB_DE = { informe: 'notas', reporte: 'resumen', pago: 'perfil' };
 document.addEventListener('click', ev => { if (U.prevPago && ev.target.closest('[data-tab]')) U.prevPago = false; }, true);
-const NAV_MOV = [['hoy', 'Hoy'], ['panel', 'Comunicados'], ['notas', 'Notas'], ['atencion', 'Padres']];
+const NAV_MOV = [['hoy', 'Hoy'], ['panel', 'Avisos'], ['notas', 'Notas'], ['asistencia', 'Lista'], ['atencion', 'Padres']];
 function render() {
   $('cab').hidden = false;
   app.classList.remove('full');
   $('quien').textContent = (D.perfil.nombre || D.perfil.email || '') + (esAdmin() ? ' · administrador' : '');
-  const tabs = [...TABS.slice(0, 6), ...(D.inst ? [['inst', 'Institución']] : []), TABS[6], ...(esAdmin() ? [['admin', 'Docentes']] : [])];
+  const tabs = [...TABS.slice(0, 7), ...(D.inst ? [['inst', 'Institución']] : []), TABS[7], ...(esAdmin() ? [['admin', 'Docentes']] : [])];
   const act = TAB_DE[U.tab] || U.tab, nCitas = citasPorMarcar().length;
   const extra = k => `${k === 'notas' && !modulo('calificaciones') ? ' ' + CANDADO : ''}${k === 'atencion' && nCitas ? `<span class="badge">${nCitas}</span>` : ''}${k === 'admin' && pagosPendAdmin() ? `<span class="badge">${pagosPendAdmin()}</span>` : ''}`;
   const boton = ([k, l]) => `<button data-tab="${k}" aria-current="${act === k}">${ico(k)}<span class="nl">${l}</span>${extra(k)}</button>`;
@@ -391,7 +393,7 @@ function render() {
   if ($('btn-perfil')) $('btn-perfil').textContent = ini;
   U.mas = false; if ($('mas')) $('mas').hidden = true;
   if (faltaAceptar()) { vAceptar(); return; }
-  ({ hoy: vHoy, panel: vPanel, notas: vNotas, informe: vInforme, reporte: vReporte, resumen: vResumen, atencion: vAtencion, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin, inst: vInst, pago: vPago }[U.tab] || vPanel)();
+  ({ hoy: vHoy, panel: vPanel, notas: vNotas, informe: vInforme, reporte: vReporte, resumen: vResumen, atencion: vAtencion, cursos: vCursos, plantillas: vPlantillas, perfil: vPerfil, admin: vAdmin, inst: vInst, pago: vPago, asistencia: vAsistencia }[U.tab] || vPanel)();
   programarGuia();
 }
 
@@ -424,6 +426,201 @@ document.addEventListener('submit', async ev => {
     toast('Gracias. ¡Listo!'); render();
   } catch (e) { toast(errorTxt(e)); btn.disabled = false; }
 }, true);
+
+// ---------- ASISTENCIA (SQL 25): pasar lista, aviso automático al representante y respaldo ----------
+// Solo se guardan las novedades; quien no tiene registro estuvo «Presente».
+const ESTADOS_AS = [['P', 'Presente', 'P'], ['F', 'Falta', 'F'], ['J', 'Falta justificada', 'FJ'], ['A', 'Atraso', 'A'], ['AB', 'Abandono de clase', 'AB']];
+const EST_AS = Object.fromEntries(ESTADOS_AS.map(([k, n, s]) => [k, { n, s }]));
+const AVISA_AS = ['F', 'A', 'AB'];   // novedades que se avisan al representante
+async function cargarAsis(forzar) {
+  if (D.asisOk !== undefined && !forzar) return;
+  try {
+    const [ses, reg] = await Promise.all([todo(() => sb.from('asistencia_sesiones').select('*').order('fecha', { ascending: false })), todo(() => sb.from('asistencia').select('*'))]);
+    D.asSes = ses; D.asis = reg; D.asisOk = true;
+  } catch { D.asSes = []; D.asis = []; D.asisOk = false; }
+}
+const sesionAs = (c, a, f, h) => D.asSes.find(s => s.curso_id === c && s.asignatura_id === a && s.fecha === f && (s.hora || null) === (h || null));
+const regsSesion = id => D.asis.filter(r => r.sesion_id === id);
+// Horas de inasistencia de un registro: falta y justificada cuentan todas las horas de la lista; abandono, 1
+const horasFalta = (r, s) => r.estado === 'F' || r.estado === 'J' ? (s?.horas || 1) : r.estado === 'AB' ? 1 : 0;
+function resumenAsis(estId, filtroSes) {
+  const ses = Object.fromEntries(D.asSes.map(s => [s.id, s]));
+  const o = { F: 0, J: 0, A: 0, AB: 0, horasFalta: 0 };
+  for (const r of D.asis) { if (r.estudiante_id !== estId) continue; const s = ses[r.sesion_id]; if (filtroSes && !filtroSes(s)) continue; o[r.estado]++; o.horasFalta += horasFalta(r, s); }
+  return o;
+}
+const textoAsis = o => [o.F && `${o.F} falta${o.F > 1 ? 's' : ''}`, o.J && `${o.J} justificada${o.J > 1 ? 's' : ''}`, o.A && `${o.A} atraso${o.A > 1 ? 's' : ''}`, o.AB && `${o.AB} abandono${o.AB > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
+function mensajeAsis(e, r, s) {
+  const a = asignatura(s.asignatura_id)?.nombre || '', v = valoresDe(e), [y, m, d] = s.fecha.split('-').map(Number);
+  const cuando = `el ${fechaLarga(new Date(y, m - 1, d))}`, hora = s.hora ? ` (${s.hora}.ª hora${s.horas > 1 ? ` y ${s.horas - 1} siguiente${s.horas > 2 ? 's' : ''}` : ''})` : s.horas > 1 ? ` (${s.horas} horas de clase)` : '';
+  const frase = { F: 'no asistió a clases', A: 'llegó atrasado/a a clases', AB: 'abandonó la clase sin autorización' }[r.estado];
+  const tipo = { F: 'inasistencia', A: 'atraso', AB: 'abandono de clase' }[r.estado];
+  const pedido = r.estado === 'A' ? 'Le pedimos su apoyo para que su representado/a llegue puntualmente a clases.' : 'Si la inasistencia tiene una justificación, le pedimos comunicarse con el docente o con la institución.';
+  const asunto = `Aviso de ${tipo} - ${e.nombre} (${v.curso})`;
+  const cuerpo = `Estimado/a ${v.representante}:\n\nLe informamos que su representado/a ${e.nombre}, de ${v.curso}, ${frase} ${cuando} en la asignatura de ${a}${hora}.\n\n${pedido}\n\nAtentamente,\n${v.firma}`;
+  const tel = telefono(e.telefono);
+  return { asunto, cuerpo, tipo: 'Aviso de ' + tipo, correo: correoOk(e.correo) ? e.correo.trim() : '', wa: tel ? `https://wa.me/${tel}?text=${encodeURIComponent(cuerpo)}` : '' };
+}
+const avisoAuto = () => esPro() && D.perfil.asis_aviso_auto !== false;
+function estadoAsDesdeBD() {
+  const g = U.as, s = sesionAs(g.curso, g.asig, g.fecha, g.hora);
+  g.sesionId = s?.id || null; g.horas = s?.horas || g.horas || 1; g.marcas = {}; g.notas = {};
+  if (s) for (const r of regsSesion(s.id)) { g.marcas[r.estudiante_id] = r.estado; if (r.nota) g.notas[r.estudiante_id] = r.nota; }
+  g.cambios = false;
+}
+async function vAsistencia() {
+  if (D.asisOk === undefined) { app.innerHTML = '<div class="cargando">Cargando asistencia…</div>'; await cargarAsis(); if (U.tab !== 'asistencia') return; }
+  if (!D.asisOk) { app.innerHTML = `<div class="panel"><h2>Asistencia</h2><p style="margin:0">Para activar el registro de asistencia, el administrador debe ejecutar <b>supabase/25_asistencia.sql</b> en Supabase (una sola vez).</p></div>`; return; }
+  if (!D.cursos.length || !D.asignaturas.length) { app.innerHTML = `<div class="panel"><h2>Asistencia</h2><p>Primero crea tu curso, tus asignaturas y tu nómina.</p><button class="pri" data-tab="cursos">Ir a Cursos y estudiantes</button></div>`; return; }
+  if (!U.as) { U.as = { curso: curso(U.cursoId) ? U.cursoId : D.cursos[0].id, asig: D.asignaturas[0].id, fecha: hoyISO(), hora: null, horas: 1 }; estadoAsDesdeBD(); }
+  const g = U.as, ests = estDe(g.curso), cnt = { P: 0, F: 0, J: 0, A: 0, AB: 0 };
+  ests.forEach(e => cnt[g.marcas[e.id] || 'P']++);
+  const s = g.sesionId ? D.asSes.find(x => x.id === g.sesionId) : null;
+  const opt = (arr, val) => arr.map(([v, t]) => `<option value="${v}" ${String(v) === String(val ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  const horasOpt = [['', '—'], ...Array.from({ length: 10 }, (_, i) => [i + 1, `${i + 1}.ª hora`])];
+  // Historial (curso + asignatura): totales por estudiante y últimas listas
+  const delGrupo = x => x && x.curso_id === g.curso && x.asignatura_id === g.asig;
+  const sesG = D.asSes.filter(delGrupo), horasTot = sesG.reduce((t, x) => t + (x.horas || 1), 0);
+  const filas = ests.map(e => { const o = resumenAsis(e.id, delGrupo); return { e, o, pct: horasTot ? Math.max(0, 100 - o.horasFalta * 100 / horasTot) : 100 }; });
+  app.innerHTML = `${avisoLicencia()}${panelAvisosAs()}<div class="two asis">
+  <div class="panel">
+   <h2>Tomar asistencia</h2>
+   <div class="as-sel">
+    <label>Curso<select id="as-curso">${opt(D.cursos.map(c => [c.id, c.nombre]), g.curso)}</select></label>
+    <label>Asignatura<select id="as-asig">${opt(D.asignaturas.map(a => [a.id, a.nombre]), g.asig)}</select></label>
+    <label>Fecha<input type="date" id="as-fecha" value="${g.fecha}" max="${hoyISO()}"></label>
+    <label>Hora de clase<select id="as-hora">${opt(horasOpt, g.hora)}</select></label>
+    <label>Esta lista cubre<select id="as-horas">${opt([[1, '1 hora'], [2, '2 horas seguidas'], [3, '3 horas seguidas'], [4, '4 horas seguidas']], g.horas)}</select></label>
+   </div>
+   ${s ? `<p class="aviso" style="margin:0"><span>Ya pasaste esta lista (${esc(fechaCorta(s.fecha))}${s.hora ? ', ' + s.hora + '.ª hora' : ''}). Lo que cambies se actualiza; solo se avisa a los representantes de las novedades nuevas.</span></p>` : ''}
+   ${ests.length ? `<div class="as-cuenta">${ESTADOS_AS.map(([k, n]) => `<span class="as-${k}"><b>${cnt[k]}</b> ${n}${cnt[k] === 1 || k === 'P' ? '' : k === 'A' ? 's' : k === 'F' ? 's' : ''}</span>`).join('')}<button type="button" class="sm" data-astodos="1" style="margin-left:auto">Todos presentes</button></div>
+   <p class="sample" style="margin:0">Todos empiezan como <b>Presente</b>: solo toca a quien faltó, llegó tarde o abandonó la clase.</p>
+   <ul class="as-lista">${ests.map((e, i) => { const m = g.marcas[e.id] || 'P'; return `<li class="as-fila m-${m}" data-asest="${e.id}"><span class="as-n"><small>${i + 1}</small> ${nombreG(e)}</span>
+     <span class="as-bot" role="group" aria-label="Asistencia de ${esc(e.nombre)}">${ESTADOS_AS.map(([k, n, sg]) => `<button type="button" data-asm="${k}" aria-pressed="${m === k}" title="${n}" class="b-${k}">${sg}</button>`).join('')}</span>
+     ${m === 'J' ? `<input class="as-nota" data-asnota="${e.id}" maxlength="200" placeholder="Motivo de la justificación (opcional, sin datos médicos)" value="${esc(g.notas[e.id] || '')}">` : ''}</li>`; }).join('')}</ul>
+   <div class="as-guardar">
+    ${esPro() ? `<label class="check"><input type="checkbox" id="as-auto" ${avisoAuto() ? 'checked' : ''}> Avisar automáticamente por correo a los representantes (faltas, atrasos y abandonos)</label>` : `<p class="sample" style="margin:0">Podrás avisar por WhatsApp al guardar. El aviso automático por correo es del <button class="enlace" data-verpro="1">Plan Pro</button>.</p>`}
+    <button class="pri" id="as-guardar">${s ? 'Guardar cambios' : 'Guardar asistencia'}</button>
+   </div>` : '<p>Este curso aún no tiene estudiantes. Agrégalos en «Cursos y estudiantes».</p>'}
+  </div>
+  <div class="panel side">
+   <h2>Respaldo</h2>
+   <p class="sample" style="margin:0">${esc(curso(g.curso)?.nombre || '')} · ${esc(asignatura(g.asig)?.nombre || '')}: ${sesG.length} lista${sesG.length === 1 ? '' : 's'} (${horasTot} hora${horasTot === 1 ? '' : 's'} de clase).</p>
+   ${sesG.length ? `<div class="scroll"><table class="as-tabla"><thead><tr><th>Estudiante</th><th title="Horas de inasistencia">Inasist.</th><th>%</th></tr></thead><tbody>${filas.map(({ e, o, pct }) => `<tr class="${pct < 90 ? 'bajo' : ''}"><td><button class="enlace" data-asver="${e.id}">${esc(e.nombre)}</button>${textoAsis(o) ? `<br><small>${esc(textoAsis(o))}</small>` : ''}</td><td class="n">${o.horasFalta}</td><td class="n">${Math.round(pct)}%</td></tr>`).join('')}</tbody></table></div>
+   <p class="sample" style="margin:0">En rojo, menos del 90 % de asistencia en esta asignatura.</p>
+   ${esPro() ? '<button class="sm" data-asxls="1">Descargar registro en Excel</button>' : ''}
+   <details><summary>Listas guardadas (${sesG.length})</summary><ul class="as-ses">${sesG.slice(0, 40).map(x => { const n = regsSesion(x.id); return `<li><button class="enlace" data-asabrir="${x.id}">${esc(fechaCorta(x.fecha))}${x.hora ? ' · ' + x.hora + '.ª h' : ''}${x.horas > 1 ? ` (${x.horas} h)` : ''}</button> <small>${n.length ? n.length + ' novedad' + (n.length > 1 ? 'es' : '') : 'todos presentes'}</small></li>`; }).join('')}</ul></details>` : '<p style="margin:0">Aún no hay listas guardadas.</p>'}
+   ${U.asVer ? detalleAsEst(U.asVer) : ''}
+  </div></div>`;
+}
+function detalleAsEst(id) {
+  const e = estudiante(id); if (!e) return '';
+  const ses = Object.fromEntries(D.asSes.map(s => [s.id, s]));
+  const regs = D.asis.filter(r => r.estudiante_id === id).map(r => ({ r, s: ses[r.sesion_id] })).filter(x => x.s).sort((a, b) => b.s.fecha.localeCompare(a.s.fecha));
+  return `<div class="as-det"><h3>${esc(e.nombre)} ${chipG(e)}</h3><p class="sample" style="margin:0">Todas sus asignaturas: ${esc(textoAsis(resumenAsis(id)) || 'sin novedades')}</p>
+   <ul class="hist">${regs.map(({ r, s }) => `<li><span><b>${esc(EST_AS[r.estado].n)}</b> · ${esc(asignatura(s.asignatura_id)?.nombre || '')}<br><small>${esc(fechaCorta(s.fecha))}${s.hora ? ' · ' + s.hora + '.ª hora' : ''}${r.nota ? ' · ' + esc(r.nota) : ''}${r.avisado_correo ? ' · avisado por correo' : ''}${r.avisado_wa ? ' · avisado por WhatsApp' : ''}</small></span></li>`).join('') || '<li>Sin novedades.</li>'}</ul>
+   <button class="sm" data-asver="">Cerrar</button></div>`;
+}
+// Avisos de la lista recién guardada: estado del correo automático y botón de WhatsApp
+function panelAvisosAs() {
+  const L = U.asAvisos; if (!L || !L.length) return '';
+  return `<div class="panel as-avisos"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Avisos a representantes</h2><button class="sm" data-ascerrar="1">Cerrar</button></div>
+   <ul class="hist">${L.map(x => { const e = estudiante(x.estId), r = D.asis.find(y => y.id === x.regId); if (!e || !r) return '';
+     const M = mensajeAsis(e, r, D.asSes.find(s => s.id === r.sesion_id));
+     const corr = r.avisado_correo ? `<span class="pg-est aprobado">✓ Correo enviado</span>` : x.estado === 'enviando' ? '<span class="pg-est pendiente">Enviando correo…</span>' : x.error ? `<span class="pg-est rechazado">${esc(x.error)}</span>` : !M.correo ? '<span class="pg-est rechazado">Sin correo</span>' : '';
+     return `<li><span><b>${esc(e.nombre)}</b> · ${esc(EST_AS[r.estado].n)}<br>${corr}</span>${M.wa ? `<a class="btn wa sm" href="${M.wa}" target="_blank" rel="noopener" data-aswa="${r.id}">${r.avisado_wa ? '✓ ' : ''}WhatsApp</a>` : '<small>Sin teléfono</small>'}${!r.avisado_correo && M.correo && x.estado !== 'enviando' ? `<button class="sm" data-ascorreo="${r.id}">Enviar correo</button>` : ''}</li>`; }).join('')}</ul></div>`;
+}
+async function enviarAvisoAs(regId, item) {
+  const r = D.asis.find(y => y.id === regId), e = estudiante(r?.estudiante_id); if (!r || !e) return false;
+  const M = mensajeAsis(e, r, D.asSes.find(s => s.id === r.sesion_id)); if (!M.correo) return false;
+  item.estado = 'enviando'; item.error = ''; if (U.tab === 'asistencia') vAsistencia();
+  try {
+    const res = await api('/api/enviar', { estudiante_id: e.id, tipo_nombre: M.tipo, asunto: M.asunto, cuerpo: M.cuerpo });
+    if (!res.repetido) D.coms.unshift({ id: res.id || 'tmp' + Date.now(), estudiante_id: e.id, curso_id: e.curso_id, tipo_id: null, tipo_nombre: M.tipo, canal: 'correo', destino: res.destino, creado: new Date().toISOString() });
+    const ahora = new Date().toISOString();
+    await q(sb.from('asistencia').update({ avisado_correo: ahora }).eq('id', r.id)); r.avisado_correo = ahora; item.estado = 'ok'; return true;
+  } catch (err) { item.estado = 'error'; item.error = /límite/i.test(err.message) ? 'Límite de correos de hoy' : 'No se envió'; if (/límite/i.test(err.message)) toast(err.message); return /límite/i.test(err.message) ? 'limite' : false; }
+  finally { if (U.tab === 'asistencia') vAsistencia(); }
+}
+async function guardarAsis() {
+  const g = U.as, ests = estDe(g.curso), btn = $('as-guardar'); if (btn) { btn.disabled = true; btn.textContent = 'Guardando…'; }
+  try {
+    let s = g.sesionId ? D.asSes.find(x => x.id === g.sesionId) : null;
+    if (s) { if (s.horas !== g.horas) { s = await q(sb.from('asistencia_sesiones').update({ horas: g.horas }).eq('id', s.id).select().single()); D.asSes = D.asSes.map(x => x.id === s.id ? s : x); } }
+    else { s = await q(sb.from('asistencia_sesiones').insert({ curso_id: g.curso, asignatura_id: g.asig, fecha: g.fecha, hora: g.hora || null, horas: g.horas }).select().single()); D.asSes.unshift(s); g.sesionId = s.id; }
+    const viejos = Object.fromEntries(regsSesion(s.id).map(r => [r.estudiante_id, r]));
+    const nuevos = [], borrar = [], cambiar = [];
+    for (const e of ests) {
+      const m = g.marcas[e.id] || 'P', v = viejos[e.id], nota = m === 'J' ? (g.notas[e.id] || '').trim().slice(0, 200) : '';
+      if (m === 'P') { if (v) borrar.push(v.id); }
+      else if (!v) nuevos.push({ sesion_id: s.id, estudiante_id: e.id, estado: m, nota });
+      else if (v.estado !== m || v.nota !== nota) cambiar.push({ id: v.id, estado: m, nota, avisado_correo: AVISA_AS.includes(v.estado) && AVISA_AS.includes(m) ? v.avisado_correo : null });
+    }
+    if (borrar.length) { await q(sb.from('asistencia').delete().in('id', borrar)); D.asis = D.asis.filter(r => !borrar.includes(r.id)); }
+    for (const c of cambiar) { const r = await q(sb.from('asistencia').update({ estado: c.estado, nota: c.nota, avisado_correo: c.avisado_correo }).eq('id', c.id).select().single()); D.asis = D.asis.map(x => x.id === r.id ? r : x); }
+    if (nuevos.length) { const rs = await q(sb.from('asistencia').insert(nuevos).select()); D.asis.push(...rs); }
+    const auto = $('as-auto') ? $('as-auto').checked : avisoAuto();
+    if ($('as-auto') && auto !== (D.perfil.asis_aviso_auto !== false)) { D.perfil.asis_aviso_auto = auto; sb.from('perfiles').update({ asis_aviso_auto: auto }).eq('id', D.perfil.id).then(() => {}); }
+    const pend = regsSesion(s.id).filter(r => AVISA_AS.includes(r.estado));
+    U.asAvisos = pend.map(r => ({ regId: r.id, estId: r.estudiante_id, estado: '' }));
+    g.cambios = false;
+    toast(`Asistencia guardada${pend.length ? '' : ': todos presentes'}`);
+    vAsistencia(); scrollTo(0, 0);
+    if (auto && esPro()) for (const it of U.asAvisos) { const r = D.asis.find(y => y.id === it.regId); if (r && !r.avisado_correo) { const ok = await enviarAvisoAs(it.regId, it); if (ok === 'limite') break; } }
+  } catch (e) { toast(errorTxt(e)); if (btn) { btn.disabled = false; btn.textContent = 'Guardar asistencia'; } }
+}
+async function excelAsis() {
+  const g = U.as; await cargarXLSX();
+  const ses = D.asSes.filter(x => x.curso_id === g.curso && x.asignatura_id === g.asig).sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.hora || 0) - (b.hora || 0));
+  const horasTot = ses.reduce((t, x) => t + (x.horas || 1), 0);
+  const cab = ['N.º', 'Estudiante', ...ses.map(x => `${x.fecha.slice(8, 10)}/${x.fecha.slice(5, 7)}${x.hora ? ' ' + x.hora + 'h' : ''}${x.horas > 1 ? ' (' + x.horas + ')' : ''}`), 'Faltas', 'Justificadas', 'Atrasos', 'Abandonos', 'Horas de inasistencia', '% asistencia'];
+  const filas = estDe(g.curso).map((e, i) => {
+    const marcas = ses.map(x => { const r = D.asis.find(y => y.sesion_id === x.id && y.estudiante_id === e.id); return r ? EST_AS[r.estado].s : 'P'; });
+    const o = resumenAsis(e.id, x => x && x.curso_id === g.curso && x.asignatura_id === g.asig);
+    return [i + 1, e.nombre, ...marcas, o.F, o.J, o.A, o.AB, o.horasFalta, horasTot ? Math.round(1000 - o.horasFalta * 1000 / horasTot) / 10 : 100];
+  });
+  const ws = XLSX.utils.aoa_to_sheet([[`Registro de asistencia · ${curso(g.curso)?.nombre || ''} · ${asignatura(g.asig)?.nombre || ''} · ${D.perfil.nombre || ''}`], ['P = presente · F = falta · FJ = falta justificada · A = atraso · AB = abandono de clase'], cab, ...filas]);
+  ws['!cols'] = [{ wch: 5 }, { wch: 36 }, ...ses.map(() => ({ wch: 8 })), { wch: 8 }, { wch: 12 }, { wch: 8 }, { wch: 10 }, { wch: 12 }, { wch: 12 }];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Asistencia');
+  await guardarExcel(limpiaNombreArchivo(`Asistencia ${curso(g.curso)?.nombre || ''} ${asignatura(g.asig)?.nombre || ''}`) + '.xlsx', wb);
+}
+document.addEventListener('change', ev => {
+  const t = ev.target; if (!U.as || !t.id?.startsWith('as-') || t.id === 'as-auto') return;
+  const g = U.as, k = t.id.slice(3);
+  if (k === 'horas') { g.horas = Number(t.value) || 1; g.cambios = true; return vAsistencia(); }
+  if (g.cambios && !confirm('Tienes cambios sin guardar en esta lista. ¿Cambiar de todas formas?')) { vAsistencia(); return; }
+  if (k === 'curso') g.curso = t.value; else if (k === 'asig') g.asig = t.value; else if (k === 'fecha') g.fecha = t.value || hoyISO(); else if (k === 'hora') g.hora = t.value ? Number(t.value) : null;
+  U.asAvisos = null; estadoAsDesdeBD(); vAsistencia();
+});
+document.addEventListener('input', ev => { const t = ev.target.closest?.('[data-asnota]'); if (t && U.as) { U.as.notas[t.dataset.asnota] = t.value; U.as.cambios = true; } });
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-asm],[data-astodos],#as-guardar,[data-asver],[data-asabrir],[data-ascerrar],[data-aswa],[data-ascorreo],[data-asxls]'); if (!b || !U.as || U.tab !== 'asistencia') return;
+  const d = b.dataset, g = U.as;
+  if (d.asm) { const id = b.closest('[data-asest]').dataset.asest; g.marcas[id] = d.asm === 'P' ? undefined : d.asm; if (d.asm === 'P') delete g.marcas[id]; g.cambios = true; return vAsistencia(); }
+  if (d.astodos) { g.marcas = {}; g.notas = {}; g.cambios = true; return vAsistencia(); }
+  if (b.id === 'as-guardar') return guardarAsis();
+  if (d.asver != null) { U.asVer = d.asver || null; vAsistencia(); if (U.asVer) document.querySelector('.as-det')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  if (d.asabrir) { const s = D.asSes.find(x => x.id === d.asabrir); if (!s) return; if (g.cambios && !confirm('Tienes cambios sin guardar. ¿Abrir otra lista?')) return; Object.assign(g, { curso: s.curso_id, asig: s.asignatura_id, fecha: s.fecha, hora: s.hora || null }); U.asAvisos = null; estadoAsDesdeBD(); vAsistencia(); scrollTo(0, 0); return; }
+  if (d.ascerrar) { U.asAvisos = null; return vAsistencia(); }
+  if (d.ascorreo) { const it = U.asAvisos?.find(x => x.regId === d.ascorreo); if (it) await enviarAvisoAs(d.ascorreo, it); return; }
+  if (d.asxls) { b.disabled = true; try { await excelAsis(); } catch (e) { toast(errorTxt(e)); } b.disabled = false; return; }
+  if (d.aswa) {   // el enlace abre WhatsApp; aquí queda la evidencia
+    const r = D.asis.find(y => y.id === d.aswa), e = estudiante(r?.estudiante_id); if (!r || !e) return;
+    const M = mensajeAsis(e, r, D.asSes.find(s => s.id === r.sesion_id)), ahora = new Date().toISOString();
+    try {
+      const c = await q(sb.from('comunicados').insert({ estudiante_id: e.id, curso_id: e.curso_id, tipo_nombre: M.tipo, asunto: M.asunto, cuerpo: M.cuerpo, canal: 'whatsapp', destino: telefono(e.telefono) }).select('id,estudiante_id,curso_id,tipo_id,tipo_nombre,canal,destino,creado').single());
+      D.coms.unshift(c); await q(sb.from('asistencia').update({ avisado_wa: ahora }).eq('id', r.id)); r.avisado_wa = ahora;
+      setTimeout(() => { if (U.tab === 'asistencia') vAsistencia(); }, 300);
+    } catch (err) { toast(errorTxt(err)); }
+  }
+});
+// Estudiantes con 3 o más faltas o abandonos en los últimos 14 días (para «Hoy»)
+function riesgoAsis() {
+  if (!D.asisOk) return [];
+  const lim = iso(new Date(Date.now() - 14 * 864e5)), ses = Object.fromEntries(D.asSes.filter(s => s.fecha >= lim).map(s => [s.id, s])), c = {};
+  for (const r of D.asis) if (ses[r.sesion_id] && (r.estado === 'F' || r.estado === 'AB')) c[r.estudiante_id] = (c[r.estudiante_id] || 0) + 1;
+  return Object.entries(c).filter(([, n]) => n >= 3).map(([id, n]) => ({ e: estudiante(id), n })).filter(x => x.e).sort((a, b) => b.n - a.n);
+}
 
 // ---------- HOY: lo primero que ve el docente al entrar ----------
 function riesgoHoy() {
@@ -465,6 +662,7 @@ function vHoy() {
   const sinEntregar = D.inst ? [...new Map(D.cursos.filter(c => c.inst_curso_id && !D.misEntregas[c.inst_curso_id]).map(c => [c.inst_curso_id, icurso(c.inst_curso_id)?.nombre || c.nombre])).values()] : [];
   const dl = diasLicencia();
   const pend = [
+    ...(() => { const ra = riesgoAsis(); return ra.length ? [['naranja', `${ra.length} estudiante${ra.length > 1 ? 's' : ''} con 3 o más faltas en las últimas 2 semanas${ra.length <= 3 ? ': ' + ra.map(x => x.e.nombre.split(' ').slice(0, 2).join(' ')).join(', ') : ''}`, 'asistencia']] : []; })(),
     esAdmin() && pagosPendAdmin() && ['naranja', `Revisar ${pagosPendAdmin()} pago${pagosPendAdmin() > 1 ? 's' : ''} de docentes`, 'admin'],
     puedePagar() && licenciaOk() && dl != null && dl <= 15 && ['rojo', D.perfil.en_prueba ? `Tu prueba gratis termina ${dl <= 0 ? 'hoy' : `en ${dl} día${dl === 1 ? '' : 's'}`}: elige tu plan para seguir usando ZauLink` : `Tu licencia vence ${dl <= 0 ? 'hoy' : `en ${dl} día${dl === 1 ? '' : 's'}`}: renuévala para no perder el acceso`, 'pago'],
     ...sinEntregar.map(n => ['rojo', `Entregar tus notas al tutor de <b>${esc(n)}</b>`, 'notas']),
@@ -874,7 +1072,7 @@ function vPanel() {
    <div><b class="lbl">Curso / paralelo</b><div class="cursos">${D.cursos.map(x => `<button data-cursel="${x.id}" aria-pressed="${x.id === U.cursoId}">${esc(x.nombre)}</button>`).join('')}</div></div>
    <label>Estudiante<select id="p-est"><option value="">Elige un estudiante</option>${estDe(U.cursoId).map(x => { const n = conteo(x.id); return `<option value="${x.id}" ${x.id === U.estId ? 'selected' : ''}>${esc(x.nombre)}${grupoDe(x) ? ` (${esc(grupoDe(x).s)})` : ''}${n ? ` · ${n} novedad${n > 1 ? 'es' : ''}` : ''}</option>`; }).join('')}</select></label>
    <label>Asignatura / módulo<select id="p-asig"><option value="">${D.asignaturas.length ? 'Elige la asignatura' : 'Agrega asignaturas en «Cursos y estudiantes»'}</option>${D.asignaturas.map(a => `<option ${a.nombre === U.asig ? 'selected' : ''}>${esc(a.nombre)}</option>`).join('')}</select></label>
-   <div class="contacto">${e ? `${grupoDe(e) ? `<span>${chipG(e, true)}</span>` : ''}<span><b>Representante:</b> ${esc(e.representante || 'sin registrar')}</span><span><b>Correo:</b> ${esc(correo || 'sin registrar')}</span><span><b>WhatsApp:</b> ${esc(tel ? '+' + tel : 'sin registrar')}</span>` : '<span>Elige un estudiante para ver los datos de su representante.</span>'}</div>
+   <div class="contacto">${e ? `${grupoDe(e) ? `<span>${chipG(e, true)}</span>` : ''}${D.asisOk && textoAsis(resumenAsis(e.id)) ? `<span><b>Asistencia:</b> ${esc(textoAsis(resumenAsis(e.id)))}</span>` : ''}<span><b>Representante:</b> ${esc(e.representante || 'sin registrar')}</span><span><b>Correo:</b> ${esc(correo || 'sin registrar')}</span><span><b>WhatsApp:</b> ${esc(tel ? '+' + tel : 'sin registrar')}</span>` : '<span>Elige un estudiante para ver los datos de su representante.</span>'}</div>
    ${verCPP() && convPendientes().length ? `<button class="conv-aviso" data-convir="1">🖨 ${convPendientes().length} convocatoria${convPendientes().length === 1 ? '' : 's'} por imprimir · Ver e imprimir</button>` : ''}
    <p class="sample">${gmailActivo() ? `Se envían desde tu Gmail (${esc(U.correo.email)}) · ` : ''}<b>Correos de hoy: ${correosHoy()} de ${limiteCorreos()}</b>${esPro() || gmailActivo() ? '' : ' (plan Básico)'} · WhatsApp sin límite.</p>
    <p class="sample">Toca «Enviar correo» en el comunicado que corresponda; luego, si quieres, «WhatsApp» para enviar el mismo mensaje. Todo queda registrado en el Resumen.</p>
@@ -948,6 +1146,7 @@ function resPorEstudiante(ests) {
     return `<details class="acc res-est" data-resacc="${e.id}" ${abierto ? 'open' : ''}>
      <summary class="acc-h"><span class="res-n"><b>${esc(e.nombre)} ${chipG(e)}</b>${chips.length ? `<small>${chips.slice(0, 2).map(([t, n]) => `${n} ${esc(t)}`).join(' · ')}${chips.length > 2 ? ' · …' : ''}</small>` : '<small>Sin novedades</small>'}</span>${tot ? `<span class="badge ${chips.some(([, n]) => n >= 2) ? 'rep' : 'neutro'}">${tot}</span>` : ''}</summary>
      <div class="acc-b">
+      ${D.asisOk && textoAsis(resumenAsis(e.id)) ? `<p class="sample" style="margin:0"><b>Asistencia:</b> ${esc(textoAsis(resumenAsis(e.id)))}</p>` : ''}
       ${chips.length ? `<div class="rep-chips">${chips.map(([t, n]) => `<span class="${n >= 2 ? 'hi' : ''}"><b>${n}</b> ${esc(t)}</span>`).join('')}</div>
       <ul class="hist">${coms.slice(0, 15).map(h => `<li><span>${esc(nomT(h))}<br><small>${esc(medioTxt(h))} · ${esc(fecha(h))}</small></span></li>`).join('')}</ul>
       ${tot > 15 ? `<p class="sample" style="margin:0">Y ${tot - 15} más: están todas en el PDF.</p>` : ''}` : '<p class="sample" style="margin:0">Este estudiante no tiene comunicados registrados.</p>'}

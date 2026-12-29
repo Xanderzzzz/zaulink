@@ -490,9 +490,9 @@ nav .badge,#mas .badge{margin-inline-start:auto}
  .marca{font-size:24px}
  #nav{display:none}
  #cab:not([hidden]) ~ #navmov{display:grid}
- #navmov{position:fixed;left:0;right:0;bottom:0;z-index:60;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--bg);border-top:1px solid var(--line);padding:4px 4px calc(8px + env(safe-area-inset-bottom))}
- #navmov button{flex-direction:column;gap:2px;border:0;background:transparent;min-height:58px;padding:4px 0;font-size:11.5px;font-weight:600;color:var(--mute);border-radius:12px}
- #navmov .ico{position:relative;display:flex;padding:4px 16px;border-radius:999px}
+ #navmov{position:fixed;left:0;right:0;bottom:0;z-index:60;grid-template-columns:repeat(6,minmax(0,1fr));background:var(--bg);border-top:1px solid var(--line);padding:4px 4px calc(8px + env(safe-area-inset-bottom))}
+ #navmov button{flex-direction:column;gap:2px;border:0;background:transparent;min-height:58px;padding:4px 0;font-size:10.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--mute);border-radius:12px}
+ #navmov .ico{position:relative;display:flex;padding:4px 12px;border-radius:999px}
  #navmov .ico .badge{position:absolute;top:-2px;right:6px;margin:0}
  #navmov button[aria-current=true]{color:var(--ink);font-weight:700}
  #navmov button[aria-current=true] .ico{background:var(--mint);color:var(--mintink)}
@@ -644,3 +644,38 @@ details.acc>summary h3{min-width:0}
 #f-acepta{display:grid;gap:10px;margin-top:4px}
 #f-acepta .check,#f-registro .check{align-items:flex-start;line-height:1.4}
 .legal-pie{text-align:center;margin:4px 0 0}
+/* Asistencia */
+.as-sel{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.as-cuenta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:14px}
+.as-cuenta span b{font-size:16px}
+.as-cuenta .as-F b,.as-cuenta .as-AB b{color:#b91c1c}.as-cuenta .as-A b{color:#b45309}.as-cuenta .as-J b{color:#1d4ed8}
+.as-lista{list-style:none;margin:0;padding:0;display:grid;gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.as-fila{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 10px;border-top:1px solid var(--line);background:#fff}
+.as-fila:first-child{border-top:0}
+.as-fila.m-F,.as-fila.m-AB{background:#fef2f2}.as-fila.m-A{background:#fffbeb}.as-fila.m-J{background:#eff6ff}
+.as-n{flex:1 1 200px;font-size:15px}
+.as-n small{display:inline-block;min-width:20px;color:var(--mute)}
+.as-bot{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex:none}
+.as-bot button{border:0;border-radius:0;min-height:40px;min-width:42px;padding:0 8px;background:#fff;font-weight:700;font-size:13px;color:#555;border-left:1px solid var(--line)}
+.as-bot button:first-child{border-left:0}
+.as-bot button[aria-pressed=true].b-P{background:#16a34a;color:#fff}
+.as-bot button[aria-pressed=true].b-F{background:#dc2626;color:#fff}
+.as-bot button[aria-pressed=true].b-J{background:#2563eb;color:#fff}
+.as-bot button[aria-pressed=true].b-A{background:#d97706;color:#fff}
+.as-bot button[aria-pressed=true].b-AB{background:#7f1d1d;color:#fff}
+.as-nota{flex-basis:100%;min-height:38px;font-size:14px}
+.as-guardar{display:grid;gap:8px;position:sticky;bottom:0;background:#fff;padding:10px 0 4px;z-index:2}
+@media(max-width:999px){.as-guardar{bottom:64px}}
+.as-tabla{width:100%;font-size:14px}
+.as-tabla td,.as-tabla th{padding:6px 6px}
+.as-tabla tr.bajo td{color:#b91c1c}
+.as-ses{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px;font-size:14px}
+.as-det{border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px}
+.as-det h3{margin:0}
+.as-avisos{margin-bottom:14px;border-color:#fecaca}
+.as-avisos .hist li{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.as-avisos .hist li>span{flex:1 1 200px}
+.btn.wa.sm{padding:6px 12px;min-height:36px;font-size:14px}
+@media(min-width:900px){.two.asis{grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr)}}
+.as-tabla .enlace{text-decoration:none;font-weight:600}
+.as-tabla .enlace:hover{text-decoration:underline}
