@@ -34,7 +34,6 @@ const EN_APP = /ZauLinkApp/i.test(navigator.userAgent);
 const EN_PLAY = /ZauLinkPlay/i.test(navigator.userAgent);
 // Versión vigente de Términos y Privacidad (cambiarla obliga a todos a aceptar de nuevo)
 const TERMINOS_VERSION = '2026-12-29';
-const DECLARACION = 'Declaro que registraré datos de mis estudiantes y sus representantes solo con fines educativos y con la autorización de mi institución, y que no registraré diagnósticos ni datos de salud.';
 const ES_ANDROID = /Android/i.test(navigator.userAgent), ES_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
 // Tarjeta para instalar la app de Android (solo en la web; nunca dentro de la app ni en iPhone)
 function tarjetaAndroid(corta) {
@@ -169,7 +168,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 88;
+const VERSION = 89;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -300,7 +299,6 @@ function vLogin() {
       <label>Contraseña (mínimo 8 caracteres)<input id="r-clave" type="password" autocomplete="new-password" minlength="8" required></label>
       <label class="reg-trampa" aria-hidden="true">Sitio web<input id="r-web" tabindex="-1" autocomplete="off"></label>
       <label class="check"><input type="checkbox" id="r-acepto" required> He leído y acepto los <a href="/terminos" target="_blank" rel="noopener">Términos y condiciones</a> y la <a href="/privacidad" target="_blank" rel="noopener">Política de privacidad</a>.</label>
-      <label class="check"><input type="checkbox" id="r-autoriza" required> ${DECLARACION}</label>
       <button class="pri">Crear mi cuenta</button>
       <button type="button" data-reg="login" style="border:0">Ya tengo cuenta: iniciar sesión</button></form>`}</div>`;
     return;
@@ -331,8 +329,8 @@ document.addEventListener('click', ev => {
 document.addEventListener('submit', async ev => {
   if (ev.target.id !== 'f-registro') return; ev.preventDefault(); ev.stopImmediatePropagation();
   const btn = ev.target.querySelector('button.pri'), v = id => $(id).value.trim();
-  const datos = { nombre: v('r-nombre'), email: v('r-correo').toLowerCase(), institucion: v('r-inst'), password: $('r-clave').value, web: v('r-web'), acepto: $('r-acepto').checked, autoriza: $('r-autoriza').checked, version: TERMINOS_VERSION };
-  if (!datos.acepto || !datos.autoriza) { toast('Debes aceptar los términos y la declaración para crear tu cuenta'); return; }
+  const datos = { nombre: v('r-nombre'), email: v('r-correo').toLowerCase(), institucion: v('r-inst'), password: $('r-clave').value, web: v('r-web'), acepto: $('r-acepto').checked, autoriza: $('r-acepto').checked, version: TERMINOS_VERSION };
+  if (!datos.acepto) { toast('Debes aceptar los Términos y condiciones y la Política de privacidad'); return; }
   if (datos.nombre.length < 5) { toast('Escribe tus nombres y apellidos'); return; }
   if (!correoOk(datos.email)) { toast('Revisa el correo'); return; }
   if (datos.password.length < 8) { toast('La contraseña debe tener al menos 8 caracteres'); return; }
@@ -402,18 +400,9 @@ const faltaAceptar = () => !esAdmin() && D.perfil && 'terminos_version' in D.per
 function vAceptar() {
   const nuevo = !D.perfil.terminos_version;
   app.innerHTML = `<div class="panel acepta"><h2>${nuevo ? 'Antes de continuar' : 'Actualizamos nuestros términos'}</h2>
-   <p style="margin:0">${nuevo ? 'Para seguir usando ZauLink necesitamos que leas y aceptes nuestros documentos legales.' : 'Publicamos una nueva versión de nuestros documentos. Léelos y acéptalos para seguir usando ZauLink.'}</p>
-   <ul class="acepta-lista">
-    <li><b>Tú decides sobre los datos de tus estudiantes</b> (eres el responsable). ZauLink solo los guarda de forma segura para prestarte el servicio, sin venderlos ni usarlos para nada más.</li>
-    <li><b>Registra datos solo con fines educativos</b> y con autorización de tu institución. En «Grupo de atención» usa solo la etiqueta, nunca un diagnóstico.</li>
-    <li><b>Eres responsable de lo que envías</b> a los representantes. No se permiten mensajes masivos ni ajenos a la educación.</li>
-    <li><b>Descarga tus nóminas y notas</b> en Excel de vez en cuando y guarda tu propia copia.</li>
-    <li>Los planes se pagan por adelantado; si tu licencia vence, tus datos quedan en solo lectura.</li>
-   </ul>
-   <p style="margin:0">Lee los documentos completos: <a href="/terminos" target="_blank" rel="noopener">Términos y condiciones</a> · <a href="/privacidad" target="_blank" rel="noopener">Política de privacidad</a></p>
+   <p style="margin:0">Para ${nuevo ? 'seguir usando' : 'continuar en'} ZauLink, lee y acepta nuestros <a href="/terminos" target="_blank" rel="noopener">Términos y condiciones</a> y la <a href="/privacidad" target="_blank" rel="noopener">Política de privacidad</a>.</p>
    <form id="f-acepta">
     <label class="check"><input type="checkbox" id="ac-term" required> He leído y acepto los Términos y condiciones y la Política de privacidad.</label>
-    <label class="check"><input type="checkbox" id="ac-aut" required> ${DECLARACION}</label>
     <button class="pri">Aceptar y continuar</button>
    </form></div>`;
 }
@@ -421,7 +410,7 @@ document.addEventListener('submit', async ev => {
   if (ev.target.id !== 'f-acepta') return; ev.preventDefault(); ev.stopImmediatePropagation();
   const btn = ev.target.querySelector('button.pri'); btn.disabled = true;
   try {
-    const en = await q(sb.rpc('aceptar_terminos', { version: TERMINOS_VERSION, autorizacion: $('ac-aut').checked }));
+    const en = await q(sb.rpc('aceptar_terminos', { version: TERMINOS_VERSION, autorizacion: $('ac-term').checked }));
     Object.assign(D.perfil, { terminos_version: TERMINOS_VERSION, terminos_aceptados_en: en, declara_autorizacion: true });
     toast('Gracias. ¡Listo!'); render();
   } catch (e) { toast(errorTxt(e)); btn.disabled = false; }
