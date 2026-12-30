@@ -168,7 +168,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 89;
+const VERSION = 90;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -418,9 +418,10 @@ document.addEventListener('submit', async ev => {
 
 // ---------- ASISTENCIA (SQL 25): pasar lista, aviso automático al representante y respaldo ----------
 // Solo se guardan las novedades; quien no tiene registro estuvo «Presente».
-const ESTADOS_AS = [['P', 'Presente', 'P'], ['F', 'Falta', 'F'], ['J', 'Falta justificada', 'FJ'], ['A', 'Atraso', 'A'], ['AB', 'Abandono de clase', 'AB']];
-const EST_AS = Object.fromEntries(ESTADOS_AS.map(([k, n, s]) => [k, { n, s }]));
-const AVISA_AS = ['F', 'A', 'AB'];   // novedades que se avisan al representante
+const ESTADOS_AS = [['P', 'Presente', 'P'], ['F', 'Falta', 'F'], ['J', 'Falta justificada', 'FJ'], ['AB', 'Abandono de clase', 'AB']];
+// 'A' (atraso) ya no se usa; se mantiene solo para leer registros antiguos
+const EST_AS = Object.fromEntries([...ESTADOS_AS, ['A', 'Atraso', 'A']].map(([k, n, s]) => [k, { n, s }]));
+const AVISA_AS = ['F', 'AB'];   // novedades que se avisan al representante
 async function cargarAsis(forzar) {
   if (D.asisOk !== undefined && !forzar) return;
   try {
@@ -482,13 +483,13 @@ async function vAsistencia() {
     <label>Esta lista cubre<select id="as-horas">${opt([[1, '1 hora'], [2, '2 horas seguidas'], [3, '3 horas seguidas'], [4, '4 horas seguidas']], g.horas)}</select></label>
    </div>
    ${s ? `<p class="aviso" style="margin:0"><span>Ya pasaste esta lista (${esc(fechaCorta(s.fecha))}${s.hora ? ', ' + s.hora + '.ª hora' : ''}). Lo que cambies se actualiza; solo se avisa a los representantes de las novedades nuevas.</span></p>` : ''}
-   ${ests.length ? `<div class="as-cuenta">${ESTADOS_AS.map(([k, n]) => `<span class="as-${k}"><b>${cnt[k]}</b> ${n}${cnt[k] === 1 || k === 'P' ? '' : k === 'A' ? 's' : k === 'F' ? 's' : ''}</span>`).join('')}<button type="button" class="sm" data-astodos="1" style="margin-left:auto">Todos presentes</button></div>
-   <p class="sample" style="margin:0">Todos empiezan como <b>Presente</b>: solo toca a quien faltó, llegó tarde o abandonó la clase.</p>
+   ${ests.length ? `<div class="as-cuenta">${ESTADOS_AS.map(([k, n]) => `<span class="as-${k}"><b>${cnt[k]}</b> ${n}</span>`).join('')}<button type="button" class="sm" data-astodos="1" style="margin-left:auto">Todos presentes</button></div>
+   <p class="sample" style="margin:0">Todos empiezan como <b>Presente</b>: solo toca a quien faltó o abandonó la clase.</p>
    <ul class="as-lista">${ests.map((e, i) => { const m = g.marcas[e.id] || 'P'; return `<li class="as-fila m-${m}" data-asest="${e.id}"><span class="as-n"><small>${i + 1}</small> ${nombreG(e)}</span>
      <span class="as-bot" role="group" aria-label="Asistencia de ${esc(e.nombre)}">${ESTADOS_AS.map(([k, n, sg]) => `<button type="button" data-asm="${k}" aria-pressed="${m === k}" title="${n}" class="b-${k}">${sg}</button>`).join('')}</span>
      ${m === 'J' ? `<input class="as-nota" data-asnota="${e.id}" maxlength="200" placeholder="Motivo de la justificación (opcional, sin datos médicos)" value="${esc(g.notas[e.id] || '')}">` : ''}</li>`; }).join('')}</ul>
    <div class="as-guardar">
-    ${esPro() ? `<label class="check"><input type="checkbox" id="as-auto" ${avisoAuto() ? 'checked' : ''}> Avisar automáticamente por correo a los representantes (faltas, atrasos y abandonos)</label>` : `<p class="sample" style="margin:0">Podrás avisar por WhatsApp al guardar. El aviso automático por correo es del <button class="enlace" data-verpro="1">Plan Pro</button>.</p>`}
+    ${esPro() ? `<label class="check"><input type="checkbox" id="as-auto" ${avisoAuto() ? 'checked' : ''}> Avisar automáticamente por correo a los representantes (faltas y abandonos de clase)</label>` : `<p class="sample" style="margin:0">Podrás avisar por WhatsApp al guardar. El aviso automático por correo es del <button class="enlace" data-verpro="1">Plan Pro</button>.</p>`}
     <button class="pri" id="as-guardar">${s ? 'Guardar cambios' : 'Guardar asistencia'}</button>
    </div>` : '<p>Este curso aún no tiene estudiantes. Agrégalos en «Cursos y estudiantes».</p>'}
   </div>
@@ -562,14 +563,14 @@ async function excelAsis() {
   const g = U.as; await cargarXLSX();
   const ses = D.asSes.filter(x => x.curso_id === g.curso && x.asignatura_id === g.asig).sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.hora || 0) - (b.hora || 0));
   const horasTot = ses.reduce((t, x) => t + (x.horas || 1), 0);
-  const cab = ['N.º', 'Estudiante', ...ses.map(x => `${x.fecha.slice(8, 10)}/${x.fecha.slice(5, 7)}${x.hora ? ' ' + x.hora + 'h' : ''}${x.horas > 1 ? ' (' + x.horas + ')' : ''}`), 'Faltas', 'Justificadas', 'Atrasos', 'Abandonos', 'Horas de inasistencia', '% asistencia'];
+  const cab = ['N.º', 'Estudiante', ...ses.map(x => `${x.fecha.slice(8, 10)}/${x.fecha.slice(5, 7)}${x.hora ? ' ' + x.hora + 'h' : ''}${x.horas > 1 ? ' (' + x.horas + ')' : ''}`), 'Faltas', 'Justificadas', 'Abandonos', 'Horas de inasistencia', '% asistencia'];
   const filas = estDe(g.curso).map((e, i) => {
     const marcas = ses.map(x => { const r = D.asis.find(y => y.sesion_id === x.id && y.estudiante_id === e.id); return r ? EST_AS[r.estado].s : 'P'; });
     const o = resumenAsis(e.id, x => x && x.curso_id === g.curso && x.asignatura_id === g.asig);
-    return [i + 1, e.nombre, ...marcas, o.F, o.J, o.A, o.AB, o.horasFalta, horasTot ? Math.round(1000 - o.horasFalta * 1000 / horasTot) / 10 : 100];
+    return [i + 1, e.nombre, ...marcas, o.F, o.J, o.AB, o.horasFalta, horasTot ? Math.round(1000 - o.horasFalta * 1000 / horasTot) / 10 : 100];
   });
-  const ws = XLSX.utils.aoa_to_sheet([[`Registro de asistencia · ${curso(g.curso)?.nombre || ''} · ${asignatura(g.asig)?.nombre || ''} · ${D.perfil.nombre || ''}`], ['P = presente · F = falta · FJ = falta justificada · A = atraso · AB = abandono de clase'], cab, ...filas]);
-  ws['!cols'] = [{ wch: 5 }, { wch: 36 }, ...ses.map(() => ({ wch: 8 })), { wch: 8 }, { wch: 12 }, { wch: 8 }, { wch: 10 }, { wch: 12 }, { wch: 12 }];
+  const ws = XLSX.utils.aoa_to_sheet([[`Registro de asistencia · ${curso(g.curso)?.nombre || ''} · ${asignatura(g.asig)?.nombre || ''} · ${D.perfil.nombre || ''}`], ['P = presente · F = falta · FJ = falta justificada · AB = abandono de clase'], cab, ...filas]);
+  ws['!cols'] = [{ wch: 5 }, { wch: 36 }, ...ses.map(() => ({ wch: 8 })), { wch: 8 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 12 }];
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Asistencia');
   await guardarExcel(limpiaNombreArchivo(`Asistencia ${curso(g.curso)?.nombre || ''} ${asignatura(g.asig)?.nombre || ''}`) + '.xlsx', wb);
 }
