@@ -168,7 +168,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 90;
+const VERSION = 91;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -1882,7 +1882,7 @@ function vICursos() {
    </tbody></table></div>` : '<p class="vacio">La nómina está vacía. Pégala desde el SIEE o desde Excel.</p>'}` : '<p class="vacio">Elige un curso.</p>'}
   </div></div>`;
 }
-function leerNomina(txt) {
+function leerNominaTexto(txt) {
   const out = [];
   for (const l of String(txt).split(/\r?\n/)) {
     const partes = l.split(/\t|;|,(?=\s*\d{10})/).map(x => x.trim()).filter(Boolean); if (!partes.length) continue;
@@ -2033,7 +2033,7 @@ document.addEventListener('click', async ev => {
     if (d.iauto) { b.disabled = true; const n = await emparejarCurso(d.iauto); toast(n ? `${n} estudiante(s) enlazados` : 'No se encontraron coincidencias claras: elígelos de la lista'); rehacer(); return; }
     if (b.id === 'i-traer-btn') { b.disabled = true; await traerCurso($('i-traer').value); rehacer(); return; }
     if (b.id === 'ic-agregar') {
-      const nuevos = leerNomina($('ic-pegar').value), ya = new Set(iestDe(U.iCurso).map(n => norm(n.nombre)));
+      const nuevos = leerNominaTexto($('ic-pegar').value), ya = new Set(iestDe(U.iCurso).map(n => norm(n.nombre)));
       const filas = nuevos.filter(n => !ya.has(norm(n.nombre))).map((n, i) => ({ inst_curso_id: U.iCurso, institucion_id: icurso(U.iCurso).institucion_id, nombre: n.nombre, cedula: n.cedula, orden: iestDe(U.iCurso).length + i + 1 }));
       if (!filas.length) { toast(nuevos.length ? 'Esos estudiantes ya están en la nómina' : 'Pega al menos un nombre'); return; }
       b.disabled = true; D.iests.push(...await q(sb.from('inst_estudiantes').insert(filas).select()));
