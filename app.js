@@ -168,7 +168,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 93;
+const VERSION = 94;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -3359,9 +3359,9 @@ async function descargarMatrizSucre(c, a) {
     [[1, 'C'], [2, 'K']].forEach(([k, c0]) => acts.filter(x => secDe(x) === k && !esRef(x)).slice(0, 5).forEach((x, i) => v.set(`${colLet(colNum(c0) + i)}8`, x.nombre)));
     L.forEach((e, i) => mzTrimestre(c, a, t, e, 9 + i, v, avisos));
     hoja(NOM_T[t], v);
-    // Informe del trimestre: estudiantes con promedio menor a 7 (T1 en filas seguidas; T2 y T3 cada dos filas, como el original)
+    // Informe del trimestre: estudiantes con promedio menor a 7, cada dos filas (como el formato original)
     const bajos = L.map(e => [e, promTri(c, a, t, e.id)?.p]).filter(([, p]) => p != null && p < 7);
-    const paso = t === 1 ? 1 : 2, cap = Math.floor((35 - 18) / paso) + 1, vi = new Map();
+    const paso = 2, cap = Math.floor((35 - 18) / paso) + 1, vi = new Map();
     for (let i = 0; i <= 17; i++) { vi.set(`A${18 + i}`, null); vi.set(`B${18 + i}`, null); }
     bajos.slice(0, cap).forEach(([e, p], i) => { vi.set(`A${18 + i * paso}`, e.nombre); vi.set(`B${18 + i * paso}`, p); });
     if (bajos.length > cap) avisos.add(`Informe del ${t}.º trimestre: hay ${bajos.length} estudiantes con nota menor a 7 y el formato tiene espacio para ${cap}.`);
