@@ -168,7 +168,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 95;
+const VERSION = 96;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -3336,9 +3336,56 @@ function mzTrimestre(c, a, t, e, r, v, avisos) {
   v.set(`AE${r}`, res.S); v.set(`AF${r}`, res.S == null ? null : r2(res.S * (1 - pesoF())));
   v.set(`AG${r}`, res.p); v.set(`AH${r}`, escalaDA(res.p));
 }
+// Asistencia en la matriz: lee el calendario de la hoja (mes en la fila 16, día en la fila 19) y escribe
+// por estudiante (filas 20 a 69) el código del día: horas asistidas (1 o 2), 0 = falta, J = justificada.
+const MESES_MZ = { ENERO: 1, FEBRERO: 2, MARZO: 3, ABRIL: 4, MAYO: 5, JUNIO: 6, JULIO: 7, AGOSTO: 8, SEPTIEMBRE: 9, SETIEMBRE: 9, OCTUBRE: 10, NOVIEMBRE: 11, DICIEMBRE: 12 };
+function mzTextos(zip) {
+  const f = zip.file('xl/sharedStrings.xml'); if (!f) return [];
+  return (f.asText().match(/<si>[\s\S]*?<\/si>/g) || []).map(si => (si.match(/<t[^>]*>([\s\S]*?)<\/t>/g) || []).map(t => t.replace(/<[^>]+>/g, '')).join(''));
+}
+function mzCalendario(xml, sst) {
+  const valor = (row, col) => { const m = xml.match(new RegExp(`<c r="${col}${row}"([^>]*?)(?:/>|>([\\s\\S]*?)</c>)`)); if (!m || !m[2]) return null;
+    const v = (m[2].match(/<v>([\s\S]*?)<\/v>/) || [])[1]; if (v == null) return (m[2].match(/<t[^>]*>([\s\S]*?)<\/t>/) || [])[1] ?? null;
+    return / t="s"/.test(m[1]) ? sst[Number(v)] : v; };
+  const mesDeCol = {};
+  const fila16 = [...xml.matchAll(/<c r="([A-Z]+)16"/g)].map(m => m[1]);
+  const merges = Object.fromEntries([...xml.matchAll(/<mergeCell ref="([A-Z]+)16:([A-Z]+)16"\/>/g)].map(m => [m[1], m[2]]));
+  for (const col of fila16) {
+    const mes = MESES_MZ[norm(String(valor(16, col) || '')).toUpperCase().trim()]; if (!mes) continue;
+    const fin = merges[col] || col; for (let k = colNum(col); k <= colNum(fin); k++) mesDeCol[colLet(k)] = mes;
+  }
+  const [y1, y2] = anioLectivo().split('-').map(Number), out = {};
+  for (const [col, mes] of Object.entries(mesDeCol)) {
+    const d = parseInt(valor(19, col), 10); if (!d) continue;
+    out[`${mes >= 8 ? y1 : y2}-${String(mes).padStart(2, '0')}-${String(d).padStart(2, '0')}`] = col;
+  }
+  return out;
+}
+function mzAsistencia(xml, sst, c, a, L, avisos) {
+  if (!D.asisOk) return xml;
+  const cal = mzCalendario(xml, sst); if (!Object.keys(cal).length) return xml;
+  const ses = D.asSes.filter(s => s.curso_id === c && s.asignatura_id === a), porDia = {};
+  ses.forEach(s => (porDia[s.fecha] ||= []).push(s));
+  const v = new Map(); let fuera = 0, mas2 = false;
+  for (const [fecha, lista] of Object.entries(porDia)) {
+    const col = cal[fecha]; if (!col) { fuera++; continue; }
+    const horas = lista.reduce((t, s) => t + (s.horas || 1), 0), ids = new Set(lista.map(s => s.id));
+    if (horas > 2) mas2 = true;
+    L.forEach((e, i) => {
+      const regs = D.asis.filter(r => ids.has(r.sesion_id) && r.estudiante_id === e.id);
+      let cod;
+      if (regs.some(r => r.estado === 'J')) cod = 'J';
+      else { const falta = regs.reduce((t, r) => t + horasFalta(r, lista.find(s => s.id === r.sesion_id)), 0); cod = Math.min(2, Math.max(0, horas - falta)); }
+      v.set(`${col}${20 + i}`, cod);
+    });
+  }
+  if (fuera) avisos.add(`Asistencia: ${fuera} día${fuera > 1 ? 's' : ''} con lista en ZauLink no ${fuera > 1 ? 'están' : 'está'} en el calendario de la matriz (feriados o fines de semana); no se ${fuera > 1 ? 'pasaron' : 'pasó'}.`);
+  if (mas2) avisos.add('Asistencia: hay días con más de 2 horas de clase; la matriz solo admite 1 o 2 por día, así que se registró 2.');
+  return v.size ? mzEscribir(xml, v) : xml;
+}
 async function descargarMatrizSucre(c, a) {
   const ests = estDe(c), cu = curso(c), as = asignatura(a); if (!cu || !as) return;
-  await cargarWordLibs(); await cargarNotas(c);
+  await cargarWordLibs(); await cargarNotas(c); await cargarAsis();
   const r = await fetch(MATRIZ_SUCRE, { cache: 'no-cache' }); if (!r.ok) throw new Error('No se pudo cargar la matriz. Revisa tu internet.');
   const zip = new PizZip(await r.arrayBuffer()), H = mzHojas(zip), avisos = new Set();
   const hoja = (nombre, valores) => { const p = H[nombre]; if (p && zip.file(p)) zip.file(p, mzEscribir(zip.file(p).asText(), valores)); };
@@ -3381,6 +3428,8 @@ async function descargarMatrizSucre(c, a) {
   bajosF.slice(0, 18).forEach(([e, p], i) => { vf.set(`A${18 + i}`, e.nombre); vf.set(`B${18 + i}`, p); });
   if (bajosF.length > 18) avisos.add(`Informe final: hay ${bajosF.length} estudiantes con nota final menor a 7 y el formato tiene espacio para 18.`);
   hoja('InformeFinal', vf);
+  // Asistencia (con las listas tomadas en ZauLink)
+  if (H.Asistencia && zip.file(H.Asistencia)) zip.file(H.Asistencia, mzAsistencia(zip.file(H.Asistencia).asText(), mzTextos(zip), c, a, L, avisos));
   const b64 = zip.generate({ type: 'base64', compression: 'DEFLATE' });
   await descargarB64(limpiaNombreArchivo(`Matriz ${cu.nombre} ${as.nombre} ${anioLectivo()}`) + '.xlsm', b64, 'application/vnd.ms-excel.sheet.macroEnabled.12');
   return [...avisos];
@@ -3389,7 +3438,7 @@ function panelMatriz() {
   if (!formatosHab().includes('sucre')) return '';
   const c = U.nCurso, extra = JSON.parse(lsGet('mz_' + c, '{}') || '{}');
   return `<details data-herr="matriz" ${herrAb('matriz', false)}><summary>${ico('notas')}Matriz institucional (U.E. Sucre)</summary><div class="herr-c">
-   <p class="sample" style="margin:0">Descarga la matriz de notas de la institución con este curso y esta asignatura ya llenos: nómina, notas de los tres trimestres, informes y resumen final. Las notas y promedios son los que calcula ZauLink según el Instructivo.</p>
+   <p class="sample" style="margin:0">Descarga la matriz de la institución con este curso y esta asignatura ya llenos: nómina, notas de los tres trimestres, informes, resumen final y asistencia (con las listas que tomas en ZauLink). Las notas y promedios son los que calcula ZauLink según el Instructivo.</p>
    <form id="f-matriz" class="mz-campos">${MZ_CAMPOS.map(([ref, l, def]) => `<label>${l}<input data-mz="${ref}" value="${esc(extra[ref] ?? def)}" maxlength="120"></label>`).join('')}
     <button class="pri" id="mz-bajar">Descargar matriz llena</button></form>
    ${U.mzAvisos?.length ? `<div class="aviso"><span>${U.mzAvisos.map(esc).join('<br>')}</span></div>` : ''}
