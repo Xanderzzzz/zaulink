@@ -168,7 +168,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 100;
+const VERSION = 101;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -645,7 +645,7 @@ function vHoy() {
   const saludo = h.getHours() < 12 ? 'Buenos días' : h.getHours() < 19 ? 'Buenas tardes' : 'Buenas noches';
   const citas = D.citasOk ? D.citas.filter(c => c.fecha === hoy && estudiante(c.estudiante_id)).sort(ordenCita) : [];
   const porMarcar = citasPorMarcar().filter(c => c.fecha < hoy);
-  const sinConf = (D.convs || []).filter(v => 'recibido_en' in v && v.token && !v.recibido_en && (!v.fecha_reunion || v.fecha_reunion >= hoy));
+  const sinConf = (D.convs || []).filter(v => 'recibido_en' in v && v.token && !v.recibido_en && !v.abierto_en && (!v.fecha_reunion || v.fecha_reunion >= hoy));
   const porImprimir = convPendientes();
   const mes = iso(h).slice(0, 7), comsMes = D.coms.filter(c => String(c.creado).slice(0, 7) === mes);
   const riesgo = riesgoHoy();
@@ -661,7 +661,8 @@ function vHoy() {
     porImprimir.length && ['verde', `Imprimir ${porImprimir.length} convocatoria${porImprimir.length > 1 ? 's' : ''} nueva${porImprimir.length > 1 ? 's' : ''}`, 'convir'],
     !D.cursos.length && ['naranja', 'Crea tu primer curso y agrega a tus estudiantes', 'cursos'],
   ].filter(Boolean);
-  const recep = c => { const v = convDeCita(c); return v?.recibido_en ? '<span class="hoy-ok">✓ Recibió</span>' : v?.token && 'recibido_en' in v ? '<span class="hoy-sin">No la ha abierto</span>' : ''; };
+  const recep = c => { const v = convDeCita(c); if (!v?.token || !('recibido_en' in v)) return ''; const e = estadoRecep(v);
+    return e === 'si' ? '<span class="hoy-ok">✓ Confirmó</span>' : e === 'abrio' ? '<span class="hoy-abrio">Abrió</span>' : '<span class="hoy-sin">No la ha abierto</span>'; };
   const tarjeta = (cls, tit, num, sub, tab) => `<button class="hoy-t ${cls}" data-${tab === 'convir' ? 'convir' : 'tab'}="${tab === 'convir' ? '1' : tab}"><span class="hoy-tt">${tit}</span><span class="hoy-n">${num}</span><span class="hoy-s">${sub}</span></button>`;
   const accesos = [
     ['mas1', 'Nuevo comunicado', 'Correo y WhatsApp', 'data-tab="panel"'],
@@ -677,7 +678,7 @@ function vHoy() {
   <div class="hoy-tarjetas">
    ${tarjeta('negra', 'Te visitan hoy', citas.length, citas.length ? citas.map(c => esc(c.hora || '')).filter(Boolean).join(' · ') || 'hoy' : 'Sin citas para hoy', 'atencion')}
    ${riesgo === null ? '' : tarjeta(riesgo?.n ? 'riesgo' : '', 'Estudiantes en riesgo', riesgo === undefined ? '…' : riesgo.n, riesgo === undefined ? 'Calculando…' : riesgo.n ? `en ${riesgo.cursos} curso${riesgo.cursos > 1 ? 's' : ''}` : 'Ninguno bajo ' + f2(umbral()), 'notas')}
-   ${(D.convs || []).some(v => 'recibido_en' in v) ? tarjeta('', 'Convocatorias sin recibir', sinConf.length, sinConf.length ? 'el representante aún no la abre' : 'Todas recibidas', 'atencion') : ''}
+   ${(D.convs || []).some(v => 'recibido_en' in v) ? tarjeta('', 'Convocatorias sin abrir', sinConf.length, sinConf.length ? 'el representante aún no la abre' : 'Todas abiertas o confirmadas', 'atencion') : ''}
    ${tarjeta('', 'Comunicados este mes', comsMes.length, `${comsMes.filter(c => c.canal === 'whatsapp').length} por WhatsApp · ${comsMes.filter(c => c.canal === 'correo').length} por correo`, 'resumen')}
   </div>
   <div class="hoy-medio">
@@ -2659,23 +2660,14 @@ const convDeCita = c => (D.convs || []).find(v => v.estudiante_id === c.estudian
 function recepcionTxt(v) {
   if (!v || !('recibido_en' in v) || !v.token && !v.recibido_en) return '';
   const canal = CANAL_REC[v.recibido_canal] || v.recibido_canal || 'enlace';
-  if (v.recibido_en && v.recibido_por === 'apertura') return `✓ Recibida: el representante abrió la convocatoria el ${fechaHoraCorta(v.recibido_en)} (${canal})`;
-  if (v.recibido_en) return `✓ Recibida y confirmada por el representante el ${fechaHoraCorta(v.recibido_en)} (${canal})`;
-  return 'Enviada · el representante aún no abre la convocatoria' + (v.abierto_en ? ` (abrió el enlace el ${fechaHoraCorta(v.abierto_en)})` : '');
+  if (v.recibido_en && v.recibido_por === 'apertura') return `Abrió la convocatoria el ${fechaHoraCorta(v.recibido_en)} (${canal})`;
+  if (v.recibido_en) return `✓ Confirmó la recepción el ${fechaHoraCorta(v.recibido_en)} (${canal})`;
+  if (v.abierto_en) return `Abrió la convocatoria el ${fechaHoraCorta(v.abierto_en)}`;
+  return 'Enviada · aún no la abre';
 }
-// «Lo abrí yo»: el docente anula una recepción por apertura si fue él quien abrió el enlace
-const recepcionHTML = v => { const t = recepcionTxt(v); return t ? `<span class="recep ${v.recibido_en ? 'si' : ''}">${esc(t)}</span>${v.recibido_por === 'apertura' && v.id ? ` <button type="button" class="enlace recep-anular" data-convanular="${v.id}" title="Si fuiste tú quien abrió el enlace, anula esta recepción">${U.armado === 'conv' + v.id ? '¿Seguro? Toca otra vez' : 'Lo abrí yo'}</button>` : ''}` : ''; };
-document.addEventListener('click', async ev => {
-  const b = ev.target.closest('[data-convanular]'); if (!b) return;
-  const id = b.dataset.convanular, v = (D.convs || []).find(x => x.id === id); if (!v) return;
-  if (U.armado !== 'conv' + id) { U.armado = 'conv' + id; b.textContent = '¿Seguro? Toca otra vez'; return; }
-  U.armado = null; b.disabled = true;
-  try {
-    await q(sb.from('convocatorias').update({ recibido_en: null }).eq('id', id));
-    Object.assign(v, { recibido_en: null, recibido_canal: null, recibido_por: null, abierto_en: null });
-    toast('Listo: la convocatoria vuelve a quedar como no recibida'); render();
-  } catch (e) { b.disabled = false; }
-});
+const estadoRecep = v => v.recibido_en && v.recibido_por !== 'apertura' ? 'si' : v.recibido_en || v.abierto_en ? 'abrio' : '';
+const recepcionHTML = v => { const t = recepcionTxt(v); return t ? `<span class="recep ${estadoRecep(v)}">${esc(t)}</span>` : ''; };
+
 const convSinTabla = e => /convocatorias|schema cache|does not exist/i.test(String(e?.message || e));
 // Cada minuto, en las pantallas que muestran convocatorias, se revisa si algún representante ya la abrió o confirmó
 setInterval(async () => {
@@ -2774,7 +2766,7 @@ function esquelaHTML(c) {
 }
 // Sello al pie de la tarjeta, solo si el representante ya confirmó la recepción (no toca los campos del formato)
 const selloRecibido = c => !c?.recibido_en ? '' : c.recibido_por === 'apertura'
-  ? `<div class="esq-sello">✓ Recepción electrónica: el representante abrió esta convocatoria el ${esc(fechaHoraCorta(c.recibido_en))} (${esc(CANAL_REC[c.recibido_canal] || 'enlace')}) · ZauLink</div>`
+  ? `<div class="esq-sello abrio">Convocatoria electrónica abierta por el representante el ${esc(fechaHoraCorta(c.recibido_en))} (${esc(CANAL_REC[c.recibido_canal] || 'enlace')}) · ZauLink</div>`
   : `<div class="esq-sello">✓ Recepción electrónica confirmada por el representante el ${esc(fechaHoraCorta(c.recibido_en))} (${esc(CANAL_REC[c.recibido_canal] || 'enlace')}) · ZauLink</div>`;
 const esquelaConSello = c => { const h = esquelaHTML(c), s = selloRecibido(c); return s ? h.replace(/<\/div>\s*$/, s + '</div>') : h; };
 function hojasConv(lista) {

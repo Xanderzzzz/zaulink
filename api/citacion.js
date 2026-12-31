@@ -52,6 +52,7 @@ table{border-collapse:collapse;font-size:11px}td{border:1px solid #000;padding:3
 .rec{max-width:560px;margin:0 auto 14px;padding:0 12px}.rec>div{background:#fff;border:2px solid #1e8e4f;border-radius:14px;padding:16px;text-align:center;display:grid;gap:10px}
 .rec p{margin:0;font-size:15px}.rec .ok{color:#1e6b3b;font-weight:700;font-size:17px}.btnok{border:0;background:#1e8e4f;color:#fff;font-weight:700;font-size:18px;padding:16px 18px;border-radius:12px;cursor:pointer;width:100%}
 .btnok[disabled]{opacity:.6}
+.sello.abrio{color:#1d4ed8;border-top-color:#1d4ed8}
 .propia{max-width:560px;margin:0 auto 12px;padding:10px 14px;background:#fff7d6;border:1px solid #e0b100;border-radius:10px;font-size:14px;color:#5c4a00}
 .sello{margin-top:6px!important;padding-top:6px;border-top:1px dashed #1e6b3b;color:#1e6b3b;font:bold 12px/1.3 Arial,sans-serif;text-align:center}
 @media print{@page{size:A5 landscape;margin:8mm}body{background:#fff}.top,.nota,.rec{display:none}.hoja{padding:0}.esq{max-width:none;font-size:12.5px}}
@@ -107,7 +108,7 @@ export default async function handler(req, res) {
     if (c.vence && c.vence < hoyEc()) return noValido('El enlace ya venció.');
     extra = bloqueRecibido(c, t);
     if (c.recibido_en) sello = c.recibido_por === 'apertura'
-      ? `<p class="sello">✓ Recepción electrónica: el representante abrió esta convocatoria el ${esc(fechaHoraEc(c.recibido_en))} (${esc(CANAL[c.recibido_canal] || 'enlace')}) · ZauLink</p>`
+      ? `<p class="sello abrio">Convocatoria electrónica abierta por el representante el ${esc(fechaHoraEc(c.recibido_en))} (${esc(CANAL[c.recibido_canal] || 'enlace')}) · ZauLink</p>`
       : `<p class="sello">✓ Recepción electrónica confirmada por el representante el ${esc(fechaHoraEc(c.recibido_en))} (${esc(CANAL[c.recibido_canal] || 'enlace')}) · ZauLink</p>`;
     const [{ data: e }, { data: p }] = await Promise.all([
       admin.from('estudiantes').select('nombre,curso_id,representante').eq('id', c.estudiante_id).maybeSingle(),

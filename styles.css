@@ -699,3 +699,7 @@ details.acc>summary h3{min-width:0}
  .adm-tabla input[type=date]{min-width:150px}
  .adm-tabla select[data-adm=plan]{min-width:90px}
 }
+/* Convocatoria abierta (azul) / confirmada (verde) */
+.recep.abrio{background:#e6efff;color:#1d4ed8;font-weight:600}
+.hoy-abrio{border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:700;white-space:nowrap;background:light-dark(#e6efff,#13254a);color:light-dark(#1d4ed8,#a8c4ff)}
+.esq-sello.abrio{color:#1d4ed8;border-top-color:#1d4ed8}
