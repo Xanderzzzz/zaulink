@@ -17,8 +17,9 @@ function bloqueRecibido(c, t) {
   if (!('recibido_en' in c)) return '';
   const tk = JSON.stringify(t);
   // Al abrir la página se registra la recepción (salvo robots y quien tenga sesión de ZauLink en este navegador: el docente)
-  const apertura = `<script>(function(){try{if(/[?&]d=1(&|$)/.test(location.search))return;for(var i=0;i<localStorage.length;i++){if(/^sb-.*-auth-token$/.test(localStorage.key(i)))return;}}catch(e){}
-setTimeout(function(){var canal=/[?&]v=correo(&|$)/.test(location.search)?'correo':'whatsapp';fetch('/api/citacion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:${tk},canal:canal,tipo:'apertura'})}).catch(function(){});},1200);})();</script>`;
+  const apertura = `<script>(function(){var yo='';try{if(/[?&]d=1(&|$)/.test(location.search))return;for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(/^sb-.*-auth-token$/.test(k)){try{var o=JSON.parse(localStorage.getItem(k));yo=(o&&(o.user||(o.currentSession||{}).user)||{}).id||'';}catch(e){}}}}catch(e){}
+setTimeout(function(){var canal=/[?&]v=correo(&|$)/.test(location.search)?'correo':'whatsapp';fetch('/api/citacion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:${tk},canal:canal,tipo:'apertura',yo:yo})}).then(function(r){return r.json()}).then(function(j){
+if(j&&j.propio){var d=document.createElement('p');d.className='propia';d.textContent='Estás viendo tu propia convocatoria (tienes ZauLink abierto en este navegador): esta visita no cuenta como recepción. Para probar, abre el enlace en una ventana de incógnito o en otro celular.';var r=document.getElementById('rec');if(r)r.parentNode.insertBefore(d,r);}}).catch(function(){});},1200);})();</script>`;
   if (c.recibido_en && c.recibido_por !== 'apertura') return `<div class="rec"><div><p class="ok">✓ Recepción confirmada</p><p>Usted confirmó que recibió esta convocatoria el ${esc(fechaHoraEc(c.recibido_en))}. Gracias.</p></div></div>`;
   return `<div class="rec" id="rec"><div><p>Por favor, confirme al docente que recibió esta convocatoria.</p>
   <button class="btnok" id="btnok" type="button">Confirmo que recibí esta convocatoria</button>
@@ -51,6 +52,7 @@ table{border-collapse:collapse;font-size:11px}td{border:1px solid #000;padding:3
 .rec{max-width:560px;margin:0 auto 14px;padding:0 12px}.rec>div{background:#fff;border:2px solid #1e8e4f;border-radius:14px;padding:16px;text-align:center;display:grid;gap:10px}
 .rec p{margin:0;font-size:15px}.rec .ok{color:#1e6b3b;font-weight:700;font-size:17px}.btnok{border:0;background:#1e8e4f;color:#fff;font-weight:700;font-size:18px;padding:16px 18px;border-radius:12px;cursor:pointer;width:100%}
 .btnok[disabled]{opacity:.6}
+.propia{max-width:560px;margin:0 auto 12px;padding:10px 14px;background:#fff7d6;border:1px solid #e0b100;border-radius:10px;font-size:14px;color:#5c4a00}
 .sello{margin-top:6px!important;padding-top:6px;border-top:1px dashed #1e6b3b;color:#1e6b3b;font:bold 12px/1.3 Arial,sans-serif;text-align:center}
 @media print{@page{size:A5 landscape;margin:8mm}body{background:#fff}.top,.nota,.rec{display:none}.hoja{padding:0}.esq{max-width:none;font-size:12.5px}}
 </style></head><body>${cuerpo}</body></html>`;
@@ -69,13 +71,14 @@ export default async function handler(req, res) {
       if (apertura && /bot|crawler|spider|headless|curl|wget|python/i.test(String(req.headers?.['user-agent'] || ''))) return responder(res, 200, { ok: true });
       if (!/^[A-Za-z0-9]{16,40}$/.test(tk)) return responder(res, 400, { error: 'Enlace no válido' });
       const admin = adminClient();
-      let { data: c, error: e0 } = await admin.from('convocatorias').select('id,vence,recibido_en,recibido_por,abierto_en').eq('token', tk).maybeSingle();
+      let { data: c, error: e0 } = await admin.from('convocatorias').select('id,vence,recibido_en,recibido_por,abierto_en,docente_id').eq('token', tk).maybeSingle();
       const conPor = !e0;   // ¿existe la columna recibido_por? (SQL 27)
-      if (e0) ({ data: c } = await admin.from('convocatorias').select('id,vence,recibido_en,abierto_en').eq('token', tk).maybeSingle());
+      if (e0) ({ data: c } = await admin.from('convocatorias').select('id,vence,recibido_en,abierto_en,docente_id').eq('token', tk).maybeSingle());
       if (!c) return responder(res, 404, { error: 'El enlace no es válido o fue anulado.' });
       if (c.vence && c.vence < hoyEc()) return responder(res, 410, { error: 'El enlace ya venció.' });
       const ahora = new Date().toISOString();
       if (apertura) {   // abrió el enlace: queda como recibida (si ya estaba, no cambia nada)
+        if (b.yo && /^[0-9a-f-]{36}$/i.test(String(b.yo)) && b.yo === c.docente_id) return responder(res, 200, { ok: true, propio: true });   // lo abrió el mismo docente
         if ('abierto_en' in c && !c.abierto_en) await admin.from('convocatorias').update({ abierto_en: ahora }).eq('id', c.id).is('abierto_en', null);
         if (conPor && !c.recibido_en) await admin.from('convocatorias').update({ recibido_en: ahora, recibido_canal: canal, recibido_por: 'apertura' }).eq('id', c.id).is('recibido_en', null);
         return responder(res, 200, { ok: true });
