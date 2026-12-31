@@ -64,7 +64,9 @@ export default async function handler(req, res) {
     try {
       const b = await leerCuerpo(req);
       const tk = String(b.t || '').trim(), canal = b.canal === 'correo' ? 'correo' : 'whatsapp', apertura = b.tipo === 'apertura';
-      if (apertura && esRobot(req.headers?.['user-agent'])) return responder(res, 200, { ok: true });
+      // La apertura la envía el código de la página (las vistas previas y los robots no lo ejecutan).
+      // Ojo: el navegador interno de WhatsApp dice «WhatsApp» en su identificación y SÍ es una persona.
+      if (apertura && /bot|crawler|spider|headless|curl|wget|python/i.test(String(req.headers?.['user-agent'] || ''))) return responder(res, 200, { ok: true });
       if (!/^[A-Za-z0-9]{16,40}$/.test(tk)) return responder(res, 400, { error: 'Enlace no válido' });
       const admin = adminClient();
       let { data: c, error: e0 } = await admin.from('convocatorias').select('id,vence,recibido_en,recibido_por,abierto_en').eq('token', tk).maybeSingle();
