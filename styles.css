@@ -682,3 +682,20 @@ details.acc>summary h3{min-width:0}
 /* Matriz institucional */
 .mz-campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;align-items:end}
 .mz-campos button{grid-column:1/-1;justify-self:start}
+/* Administración en computadora: formulario arriba y tabla de docentes a todo el ancho, con desplazamiento horizontal */
+@media(min-width:900px){
+ .two.adm{grid-template-columns:minmax(0,1fr)}
+ #f-docente{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 14px;align-items:end}
+ #f-docente h2,#f-docente .sample{grid-column:1/-1;margin:0}
+ #f-docente button.pri{justify-self:start}
+ .adm-tabla{min-width:940px;table-layout:auto}
+ .adm-tabla td{vertical-align:top}
+ .adm-tabla td:first-child{min-width:170px;max-width:220px;overflow-wrap:anywhere}
+ .adm-lic{display:grid;gap:6px;justify-items:start;min-width:160px}
+ .adm-uso{font-size:13.5px;white-space:nowrap}
+ .adm-tabla .adm-inst{min-width:160px;max-width:210px}
+ .adm-tabla .adm-inst select{width:100%}
+ .adm-tabla .adm-formatos{min-width:170px}
+ .adm-tabla input[type=date]{min-width:150px}
+ .adm-tabla select[data-adm=plan]{min-width:90px}
+}

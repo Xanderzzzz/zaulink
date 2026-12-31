@@ -168,7 +168,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 96;
+const VERSION = 98;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -1729,7 +1729,7 @@ async function vAdmin() {
   }
   const hoy = iso(new Date()), en1 = new Date(); en1.setFullYear(en1.getFullYear() + 1);
   const vig = d => d.activo && (!d.licencia_hasta || d.licencia_hasta >= hoy);
-  app.innerHTML = `${adminPagosPanel()}<div class="two">
+  app.innerHTML = `${adminPagosPanel()}<div class="two adm">
   <form class="panel side" id="f-docente"><h2>Nuevo docente</h2>
    <label>Nombre<input id="a-nombre" required></label>
    <label>Correo (será su usuario)<input id="a-email" type="email" required></label>
@@ -1741,16 +1741,16 @@ async function vAdmin() {
   </form>
   <div class="panel"><h2>Docentes (${U.admin.length})</h2>
    <p style="margin:0">${U.admin.filter(vig).length} con licencia vigente · ${U.admin.reduce((s, d) => s + d.comunicados30, 0)} comunicados en los últimos 30 días.</p>
-   <div class="scroll"><table class="stack"><thead><tr><th>Docente</th><th>Estado</th><th>Licencia hasta</th><th>Activo</th><th>Plan</th><th>Formatos</th><th>Institución</th><th>Estudiantes</th><th>Comunicados 30 días</th><th></th></tr></thead><tbody>
-   ${U.admin.map(d => `<tr data-doc="${d.id}"><td><b>${esc(d.nombre || '(sin nombre)')}</b><br><small>${esc(d.email)}${d.rol === 'admin' ? ' · admin' : ''}</small></td>
-    <td><span class="estado ${vig(d) ? 'si' : 'no'}">${vig(d) ? 'Vigente' : 'Inactiva'}</span>${d.en_prueba ? `<br><span class="pg-est pendiente">Prueba${d.origen === 'registro' ? ' · se registró solo' : ''}</span>` : ''}${'terminos_version' in d && d.rol !== 'admin' ? `<br><small title="Términos y Política de privacidad">${d.terminos_aceptados_en ? `Aceptó términos ${esc(fechaCorta(d.terminos_aceptados_en.slice(0, 10)))}${d.terminos_version !== TERMINOS_VERSION ? ' (versión anterior)' : ''}` : 'Términos: pendiente'}</small>` : ''}</td>
-    <td><input type="date" data-adm="licencia_hasta" value="${esc(d.licencia_hasta || '')}" aria-label="Licencia hasta"></td>
-    <td><input type="checkbox" data-adm="activo" ${d.activo ? 'checked' : ''} aria-label="Activo"></td>
+   <div class="scroll"><table class="stack adm-tabla"><thead><tr><th>Docente</th><th>Licencia</th><th>Plan</th><th>Formatos</th><th>Institución</th><th>Uso <small>(30 días)</small></th></tr></thead><tbody>
+   ${U.admin.map(d => `<tr data-doc="${d.id}"><td><b>${esc(d.nombre || '(sin nombre)')}</b><br><small>${esc(d.email)}${d.rol === 'admin' ? ' · admin' : ''}</small><br><button class="sm" data-clave="${d.id}" style="margin-top:6px">Nueva contraseña</button></td>
+    <td><div class="adm-lic"><input type="date" data-adm="licencia_hasta" value="${esc(d.licencia_hasta || '')}" aria-label="Licencia hasta">
+     <label class="check" style="font-weight:500"><input type="checkbox" data-adm="activo" ${d.activo ? 'checked' : ''}> Activo</label>
+     <span class="estado ${vig(d) ? 'si' : 'no'}">${vig(d) ? 'Vigente' : 'Inactiva'}</span>${d.en_prueba ? `<br><span class="pg-est pendiente">Prueba${d.origen === 'registro' ? ' · se registró solo' : ''}</span>` : ''}${'terminos_version' in d && d.rol !== 'admin' ? `<br><small title="Términos y Política de privacidad">${d.terminos_aceptados_en ? `Aceptó términos ${esc(fechaCorta(d.terminos_aceptados_en.slice(0, 10)))}${d.terminos_version !== TERMINOS_VERSION ? ' (versión anterior)' : ''}` : 'Términos: pendiente'}</small>` : ''}</div></td>
     <td>${d.rol === 'admin' ? '<small>todo incluido</small>' : `<select data-adm="plan" aria-label="Plan"><option value="basico" ${d.plan !== 'pro' ? 'selected' : ''}>Básico</option><option value="pro" ${d.plan === 'pro' ? 'selected' : ''}>Pro</option></select>`}</td>
     <td>${d.rol === 'admin' ? '<small>todos</small>' : `<div class="adm-formatos">${Object.entries(INST).map(([k, v]) => `<label class="check" style="font-weight:500;white-space:nowrap"><input type="checkbox" data-adm="mod_${k}" ${(d.modulos || []).includes(k) ? 'checked' : ''}> ${esc(v.boton)}</label>`).join('')}</div>`}</td>
-    <td class="adm-inst">${adminInstCelda(d)}</td>
-    <td class="n">${d.estudiantes}</td><td class="n">${d.comunicados30}</td>
-    <td><button class="sm" data-clave="${d.id}">Nueva contraseña</button></td></tr>`).join('')}
+    <td><div class="adm-inst">${adminInstCelda(d)}</div></td>
+    <td class="adm-uso"><b>${d.estudiantes}</b> estudiantes<br><b>${d.comunicados30}</b> comunicados</td>
+    </tr>`).join('')}
    </tbody></table></div>
    <p class="sample">Los cambios de licencia y estado se guardan solos. Deja la fecha vacía para una licencia sin vencimiento.</p>
    ${U.claveNueva ? `<p class="okmsg">Nueva contraseña de ${esc(U.claveNueva.email)}: <span style="font-family:ui-monospace,monospace;user-select:all">${esc(U.claveNueva.clave)}</span></p>` : ''}
