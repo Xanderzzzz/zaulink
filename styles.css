@@ -679,3 +679,6 @@ details.acc>summary h3{min-width:0}
 @media(min-width:900px){.two.asis{grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr)}}
 .as-tabla .enlace{text-decoration:none;font-weight:600}
 .as-tabla .enlace:hover{text-decoration:underline}
+/* Matriz institucional */
+.mz-campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;align-items:end}
+.mz-campos button{grid-column:1/-1;justify-self:start}

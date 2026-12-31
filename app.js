@@ -168,7 +168,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 92;
+const VERSION = 93;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -2991,6 +2991,7 @@ function vNotas() {
     ${sec === 'S' ? `<div class="row chips"><button type="button" class="sm" data-nasug="Proyecto interdisciplinar">+ Proyecto interdisciplinar</button><button type="button" class="sm" data-nasug="Examen">+ Examen</button></div>` : ''}
     <div class="row"><input type="date" id="na-fecha" value="${iso(new Date())}" style="flex:1 1 150px"><button class="pri" style="flex:1 1 130px">Agregar columna</button></div>
    </form></div></details>`}
+    ${panelMatriz()}
     <details data-herr="excel" ${herrAb('excel', !!U.pegar)}><summary>${ico('notas')}Excel: plantilla y pegar notas</summary><div class="herr-c">
      <button type="button" data-pegar="1" ${U.pegar ? 'aria-pressed="true"' : ''}>Pegar notas trimestrales desde mi Excel</button>
      ${anual ? '' : `    <button type="button" id="n-plantilla">Descargar plantilla de este trimestre</button>
@@ -3256,6 +3257,153 @@ document.addEventListener('click', async ev => {
     await guardarExcel(limpiaNombreArchivo(`Nómina ${c.nombre}`) + '.xlsx', wb);
   } catch (e) { toast(errorTxt(e)); } finally { b.disabled = false; }
 });
+// ---------- MATRIZ INSTITUCIONAL DE NOTAS (U.E. Sucre) ----------
+// Se usa la matriz de la institución solo como formato: ZauLink escribe en sus casilleros las notas y los
+// promedios ya calculados según el Instructivo (las hojas de trimestre, informes y resumen final no llevan
+// fórmulas de notas). El resto de hojas, el formato y las macros quedan como el original.
+const MATRIZ_SUCRE = '/formatos/sucre-matriz-notas.xlsm';
+const MZ_CAMPOS = [['D5', 'Nivel / subnivel', 'Bachillerato General Unificado'], ['D7', 'Área', ''], ['D8', 'Director/a de área', ''], ['D12', 'Figura profesional', ''], ['D14', 'Docente tutor/a', ''], ['D16', 'Vicerrector/a', '']];
+const escalaDA = v => v == null ? '' : v <= 4 ? 'NA' : v < 7 ? 'PA' : v < 9 ? 'AA' : 'DA';
+const colNum = s => [...s].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+const colLet = n => (n > 26 ? colLet(Math.floor((n - 1) / 26)) : '') + String.fromCharCode(65 + (n - 1) % 26);
+// Escribe valores en una hoja (XML): número, texto o vacío. Conserva el estilo de cada celda.
+function mzEscribir(xml, valores) {
+  const pend = new Map(valores);
+  const celda = (ref, attrs, v) => {
+    attrs = attrs.replace(/\s(t|cm|vm)="[^"]*"/g, '');
+    if (v == null || v === '') return `<c r="${ref}"${attrs}/>`;
+    if (typeof v === 'number') return `<c r="${ref}"${attrs}><v>${Math.round(v * 100) / 100}</v></c>`;
+    return `<c r="${ref}"${attrs} t="inlineStr"><is><t xml:space="preserve">${xmlEsc(v)}</t></is></c>`;
+  };
+  xml = xml.replace(/<c r="([A-Z]+\d+)"([^>]*?)(?:\/>|>[\s\S]*?<\/c>)/g, (m, ref, attrs) => { if (!pend.has(ref)) return m; const v = pend.get(ref); pend.delete(ref); return celda(ref, attrs, v); });
+  // Celdas que no existían en la plantilla: se insertan en su fila, en orden
+  for (const [ref, v] of pend) {
+    if (v == null || v === '') continue;
+    const [, cl, rs] = ref.match(/([A-Z]+)(\d+)/), r = Number(rs), nueva = celda(ref, '', v);
+    const reFila = new RegExp(`<row r="${r}"([^>]*?)(?:/>|>([\\s\\S]*?)</row>)`);
+    if (reFila.test(xml)) xml = xml.replace(reFila, (m, at, cuerpo = '') => {
+      const partes = cuerpo.match(/<c r="[A-Z]+\d+"[\s\S]*?(?:\/>|<\/c>)/g) || [];
+      const i = partes.findIndex(p => colNum(p.match(/r="([A-Z]+)/)[1]) > colNum(cl));
+      if (i < 0) partes.push(nueva); else partes.splice(i, 0, nueva);
+      return `<row r="${r}"${at}>${partes.join('')}</row>`;
+    });
+    else xml = xml.replace(/<sheetData>([\s\S]*?)<\/sheetData>|<sheetData\/>/, (m, filas = '') => {
+      const lista = filas.match(/<row [\s\S]*?(?:<\/row>|\/>)/g) || [];
+      const i = lista.findIndex(f => Number(f.match(/r="(\d+)"/)[1]) > r), nf = `<row r="${r}">${nueva}</row>`;
+      if (i < 0) lista.push(nf); else lista.splice(i, 0, nf);
+      return `<sheetData>${lista.join('')}</sheetData>`;
+    });
+  }
+  return xml;
+}
+function mzHojas(zip) {
+  const wb = zip.file('xl/workbook.xml').asText(), rels = zip.file('xl/_rels/workbook.xml.rels').asText(), out = {};
+  for (const m of wb.matchAll(/<sheet [^>]*?name="([^"]+)"[^>]*?r:id="(rId\d+)"/g)) {
+    const t = rels.match(new RegExp(`<Relationship [^>]*?Id="${m[2]}"[^>]*?Target="([^"]+)"`)) || rels.match(new RegExp(`<Relationship [^>]*?Target="([^"]+)"[^>]*?Id="${m[2]}"`));
+    if (t) out[m[1]] = 'xl/' + t[1].replace(/^\/?xl\//, '');
+  }
+  return out;
+}
+// Valores de una hoja de trimestre para un estudiante (fila r), con el cálculo de ZauLink
+function mzTrimestre(c, a, t, e, r, v, avisos) {
+  const acts = actsDe(c, a, t), res = promTri(c, a, t, e.id);
+  const base = k => acts.filter(x => secDe(x) === k && !esRef(x));
+  const refP = k => acts.find(x => secDe(x) === k && esRef(x) && !baseDeRef(x));
+  const n = x => { const y = nota(c, x.id, e.id); return y == null ? null : Number(y); };
+  const r2v = arr => { const ok = arr.filter(y => y != null); return ok.length ? r2(prom(ok)) : null; };
+  if (!res) return;
+  if (res.imp) { v.set(`AG${r}`, res.p); v.set(`AH${r}`, escalaDA(res.p)); return; }
+  [[1, 'C', 'H', 'I', 'J', res.P1], [2, 'K', 'P', 'Q', 'R', res.P2]].forEach(([k, c0, cH, cI, cJ, Pk]) => {
+    const b = base(k), ini = colNum(c0);
+    if (b.length > 5) avisos.add(`${t}.º trimestre, parcial ${k}: tiene ${b.length} aportes y la matriz solo tiene 5 casilleros (van los 5 primeros; el promedio sí incluye todos).`);
+    b.slice(0, 5).forEach((x, i) => v.set(`${colLet(ini + i)}${r}`, n(x)));
+    v.set(`${cH}${r}`, r2v(b.map(n))); const rf = refP(k); v.set(`${cI}${r}`, rf ? n(rf) : null); v.set(`${cJ}${r}`, Pk);
+  });
+  v.set(`S${r}`, res.F); v.set(`T${r}`, res.F == null ? null : r2(res.F * pesoF()));
+  const sum = base('S'), proy = sum.filter(esProyecto), otros = sum.filter(x => !esProyecto(x));
+  if (proy.length > 2) avisos.add(`${t}.º trimestre: hay ${proy.length} notas de proyecto y la matriz tiene 2 casilleros.`);
+  if (otros.length > 1) avisos.add(`${t}.º trimestre: hay ${otros.length} evaluaciones sumativas además del proyecto; en «Examen» va la primera (el promedio sí incluye todas).`);
+  proy.slice(0, 2).forEach((x, i) => v.set(`${['U', 'V'][i]}${r}`, n(x)));
+  v.set(`X${r}`, r2v(proy.map(n)));
+  const ex = otros[0];
+  if (ex) {
+    v.set(`Y${r}`, n(ex));
+    const mj = mejoraDe(c, ex.id, e.id);
+    if (mj?.tipo === 'directa') v.set(`AA${r}`, mj.m); else if (mj?.tipo === 'refuerzo') v.set(`AC${r}`, mj.m);
+    v.set(`AD${r}`, notaE(c, ex, e.id));
+  }
+  v.set(`Z${r}`, r2v(sum.map(n)));
+  v.set(`AE${r}`, res.S); v.set(`AF${r}`, res.S == null ? null : r2(res.S * (1 - pesoF())));
+  v.set(`AG${r}`, res.p); v.set(`AH${r}`, escalaDA(res.p));
+}
+async function descargarMatrizSucre(c, a) {
+  const ests = estDe(c), cu = curso(c), as = asignatura(a); if (!cu || !as) return;
+  await cargarWordLibs(); await cargarNotas(c);
+  const r = await fetch(MATRIZ_SUCRE, { cache: 'no-cache' }); if (!r.ok) throw new Error('No se pudo cargar la matriz. Revisa tu internet.');
+  const zip = new PizZip(await r.arrayBuffer()), H = mzHojas(zip), avisos = new Set();
+  const hoja = (nombre, valores) => { const p = H[nombre]; if (p && zip.file(p)) zip.file(p, mzEscribir(zip.file(p).asText(), valores)); };
+  if (ests.length > 50) avisos.add(`El curso tiene ${ests.length} estudiantes y la matriz tiene 50 filas: van los 50 primeros.`);
+  const L = ests.slice(0, 50), extra = JSON.parse(lsGet('mz_' + c, '{}') || '{}');
+  // Datos
+  const dat = new Map([['D6', jornadaDoc().charAt(0) + jornadaDoc().slice(1).toLowerCase()], ['D9', as.nombre], ['D10', D.perfil.nombre || ''], ['D11', cu.nombre]]);
+  MZ_CAMPOS.forEach(([ref, , def]) => dat.set(ref, extra[ref] ?? def));
+  hoja('Datos', dat);
+  // Nómina (50 filas: 6 a 55)
+  const nom = new Map();
+  for (let i = 0; i < 50; i++) { const e = L[i]; nom.set(`C${6 + i}`, e ? e.nombre : null); nom.set(`D${6 + i}`, e?.correo || null); nom.set(`E${6 + i}`, e?.telefono || null); }
+  hoja('Nómina', nom);
+  // Trimestres
+  const NOM_T = { 1: 'PrimerTrimestre', 2: 'SegundoTrimestre', 3: 'TercerTrimestre' }, INF_T = { 1: 'InformeT1', 2: 'InformeT2', 3: 'InformeT3' };
+  for (const t of [1, 2, 3]) {
+    const v = new Map(), acts = actsDe(c, a, t);
+    [[1, 'C'], [2, 'K']].forEach(([k, c0]) => acts.filter(x => secDe(x) === k && !esRef(x)).slice(0, 5).forEach((x, i) => v.set(`${colLet(colNum(c0) + i)}8`, x.nombre)));
+    L.forEach((e, i) => mzTrimestre(c, a, t, e, 9 + i, v, avisos));
+    hoja(NOM_T[t], v);
+    // Informe del trimestre: estudiantes con promedio menor a 7 (T1 en filas seguidas; T2 y T3 cada dos filas, como el original)
+    const bajos = L.map(e => [e, promTri(c, a, t, e.id)?.p]).filter(([, p]) => p != null && p < 7);
+    const paso = t === 1 ? 1 : 2, cap = Math.floor((35 - 18) / paso) + 1, vi = new Map();
+    for (let i = 0; i <= 17; i++) { vi.set(`A${18 + i}`, null); vi.set(`B${18 + i}`, null); }
+    bajos.slice(0, cap).forEach(([e, p], i) => { vi.set(`A${18 + i * paso}`, e.nombre); vi.set(`B${18 + i * paso}`, p); });
+    if (bajos.length > cap) avisos.add(`Informe del ${t}.º trimestre: hay ${bajos.length} estudiantes con nota menor a 7 y el formato tiene espacio para ${cap}.`);
+    hoja(INF_T[t], vi);
+  }
+  // Resumen final (filas 10 a 59) e informe final
+  const rf = new Map(), EST = { aprobado: 'APROBADO', supletorio: 'SUPLETORIO', noaprueba: 'NO APRUEBA', curso: '' }, bajosF = [];
+  L.forEach((e, i) => {
+    const fila = 10 + i, fa = finalAsig(c, a, e.id);
+    [1, 2, 3].forEach((t, k) => rf.set(`${'CDE'[k]}${fila}`, promTri(c, a, t, e.id)?.p ?? null));
+    rf.set(`F${fila}`, fa?.an ?? null); rf.set(`G${fila}`, fa?.sup ?? null); rf.set(`H${fila}`, fa?.fin ?? null);
+    rf.set(`I${fila}`, fa ? EST[fa.estado] : null); rf.set(`J${fila}`, fa ? escalaDA(fa.fin) : null);
+    if (fa?.fin != null && fa.nt === 3 && fa.fin < 7) bajosF.push([e, fa.fin]);
+  });
+  hoja('ResumenFinal', rf);
+  const vf = new Map(); for (let i = 0; i <= 17; i++) { vf.set(`A${18 + i}`, null); vf.set(`B${18 + i}`, null); }
+  bajosF.slice(0, 9).forEach(([e, p], i) => { vf.set(`A${18 + i * 2}`, e.nombre); vf.set(`B${18 + i * 2}`, p); });
+  hoja('InformeFinal', vf);
+  const b64 = zip.generate({ type: 'base64', compression: 'DEFLATE' });
+  await descargarB64(limpiaNombreArchivo(`Matriz ${cu.nombre} ${as.nombre} ${anioLectivo()}`) + '.xlsm', b64, 'application/vnd.ms-excel.sheet.macroEnabled.12');
+  return [...avisos];
+}
+function panelMatriz() {
+  if (!formatosHab().includes('sucre')) return '';
+  const c = U.nCurso, extra = JSON.parse(lsGet('mz_' + c, '{}') || '{}');
+  return `<details data-herr="matriz" ${herrAb('matriz', false)}><summary>${ico('notas')}Matriz institucional (U.E. Sucre)</summary><div class="herr-c">
+   <p class="sample" style="margin:0">Descarga la matriz de notas de la institución con este curso y esta asignatura ya llenos: nómina, notas de los tres trimestres, informes y resumen final. Las notas y promedios son los que calcula ZauLink según el Instructivo.</p>
+   <form id="f-matriz" class="mz-campos">${MZ_CAMPOS.map(([ref, l, def]) => `<label>${l}<input data-mz="${ref}" value="${esc(extra[ref] ?? def)}" maxlength="120"></label>`).join('')}
+    <button class="pri" id="mz-bajar">Descargar matriz llena</button></form>
+   ${U.mzAvisos?.length ? `<div class="aviso"><span>${U.mzAvisos.map(esc).join('<br>')}</span></div>` : ''}
+  </div></details>`;
+}
+document.addEventListener('submit', async ev => {
+  if (ev.target.id !== 'f-matriz') return; ev.preventDefault(); ev.stopImmediatePropagation();
+  const c = U.nCurso, a = U.nAsig, extra = {}; ev.target.querySelectorAll('[data-mz]').forEach(i => { extra[i.dataset.mz] = i.value.trim(); });
+  lsSet('mz_' + c, JSON.stringify(extra));
+  const b = $('mz-bajar'); b.disabled = true; b.textContent = 'Preparando la matriz…';
+  try { U.mzAvisos = await descargarMatrizSucre(c, a); if (U.mzAvisos?.length) vNotas(); }
+  catch (e) { toast(errorTxt(e)); }
+  finally { const bb = $('mz-bajar'); if (bb) { bb.disabled = false; bb.textContent = 'Descargar matriz llena'; } }
+}, true);
+
 async function guardarExcel(nombre, wb) {
   const b64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
   const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
