@@ -15,13 +15,17 @@ const CANAL = { whatsapp: 'WhatsApp', correo: 'correo electrónico' };
 // Recuadro para que el representante confirme que recibió la convocatoria
 function bloqueRecibido(c, t) {
   if (!('recibido_en' in c)) return '';
-  if (c.recibido_en) return `<div class="rec"><div><p class="ok">✓ Recepción confirmada</p><p>Usted confirmó que recibió esta convocatoria el ${esc(fechaHoraEc(c.recibido_en))}. Gracias.</p></div></div>`;
+  const tk = JSON.stringify(t);
+  // Al abrir la página se registra la recepción (salvo robots y quien tenga sesión de ZauLink en este navegador: el docente)
+  const apertura = `<script>(function(){try{if(/[?&]d=1(&|$)/.test(location.search))return;for(var i=0;i<localStorage.length;i++){if(/^sb-.*-auth-token$/.test(localStorage.key(i)))return;}}catch(e){}
+setTimeout(function(){var canal=/[?&]v=correo(&|$)/.test(location.search)?'correo':'whatsapp';fetch('/api/citacion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:${tk},canal:canal,tipo:'apertura'})}).catch(function(){});},1200);})();</script>`;
+  if (c.recibido_en && c.recibido_por !== 'apertura') return `<div class="rec"><div><p class="ok">✓ Recepción confirmada</p><p>Usted confirmó que recibió esta convocatoria el ${esc(fechaHoraEc(c.recibido_en))}. Gracias.</p></div></div>`;
   return `<div class="rec" id="rec"><div><p>Por favor, confirme al docente que recibió esta convocatoria.</p>
   <button class="btnok" id="btnok" type="button">Confirmo que recibí esta convocatoria</button>
-  <p style="font-size:12.5px;color:#555">Solo se registra la fecha y la hora de su confirmación.</p></div></div>
-<script>document.getElementById('btnok').onclick=async function(){var b=this;b.disabled=true;b.textContent='Registrando…';
+  <p style="font-size:12.5px;color:#555">Al abrir este enlace se registra la fecha y la hora en que usted recibió la convocatoria.</p></div></div>
+${c.recibido_en ? '' : apertura}<script>document.getElementById('btnok').onclick=async function(){var b=this;b.disabled=true;b.textContent='Registrando…';
 var canal=/[?&]v=correo(&|$)/.test(location.search)?'correo':'whatsapp';
-try{var r=await fetch('/api/citacion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:${JSON.stringify(t)},canal:canal})});var j=await r.json();
+try{var r=await fetch('/api/citacion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:${tk},canal:canal,tipo:'confirmacion'})});var j=await r.json();
 if(!r.ok)throw new Error(j.error||'No se pudo registrar');document.getElementById('rec').innerHTML='<div><p class="ok">✓ Recepción confirmada</p><p>Gracias. El docente ya puede ver que usted recibió la convocatoria ('+j.fecha+').</p></div>';setTimeout(function(){location.reload();},1800);}
 catch(e){b.disabled=false;b.textContent='Confirmo que recibí esta convocatoria';alert(e.message||'No se pudo registrar. Intente de nuevo.');}};</script>`;
 }
@@ -59,15 +63,28 @@ export default async function handler(req, res) {
   if (req.method === 'POST') {
     try {
       const b = await leerCuerpo(req);
-      const tk = String(b.t || '').trim(), canal = b.canal === 'correo' ? 'correo' : 'whatsapp';
+      const tk = String(b.t || '').trim(), canal = b.canal === 'correo' ? 'correo' : 'whatsapp', apertura = b.tipo === 'apertura';
+      if (apertura && esRobot(req.headers?.['user-agent'])) return responder(res, 200, { ok: true });
       if (!/^[A-Za-z0-9]{16,40}$/.test(tk)) return responder(res, 400, { error: 'Enlace no válido' });
       const admin = adminClient();
-      const { data: c } = await admin.from('convocatorias').select('id,vence,recibido_en').eq('token', tk).maybeSingle();
+      let { data: c, error: e0 } = await admin.from('convocatorias').select('id,vence,recibido_en,recibido_por,abierto_en').eq('token', tk).maybeSingle();
+      const conPor = !e0;   // ¿existe la columna recibido_por? (SQL 27)
+      if (e0) ({ data: c } = await admin.from('convocatorias').select('id,vence,recibido_en,abierto_en').eq('token', tk).maybeSingle());
       if (!c) return responder(res, 404, { error: 'El enlace no es válido o fue anulado.' });
       if (c.vence && c.vence < hoyEc()) return responder(res, 410, { error: 'El enlace ya venció.' });
-      if (c.recibido_en) return responder(res, 200, { ok: true, fecha: fechaHoraEc(c.recibido_en) });
       const ahora = new Date().toISOString();
-      const { error } = await admin.from('convocatorias').update({ recibido_en: ahora, recibido_canal: canal }).eq('id', c.id).is('recibido_en', null);
+      if (apertura) {   // abrió el enlace: queda como recibida (si ya estaba, no cambia nada)
+        if ('abierto_en' in c && !c.abierto_en) await admin.from('convocatorias').update({ abierto_en: ahora }).eq('id', c.id).is('abierto_en', null);
+        if (conPor && !c.recibido_en) await admin.from('convocatorias').update({ recibido_en: ahora, recibido_canal: canal, recibido_por: 'apertura' }).eq('id', c.id).is('recibido_en', null);
+        return responder(res, 200, { ok: true });
+      }
+      if (c.recibido_en && c.recibido_por !== 'apertura') return responder(res, 200, { ok: true, fecha: fechaHoraEc(c.recibido_en) });
+      if (c.recibido_en) {   // ya la había abierto: ahora además confirma
+        const { error } = await admin.from('convocatorias').update({ recibido_por: 'confirmacion' }).eq('id', c.id);
+        if (error) { console.error(error); return responder(res, 500, { error: 'No se pudo registrar. Intente más tarde.' }); }
+        return responder(res, 200, { ok: true, fecha: fechaHoraEc(ahora) });
+      }
+      const { error } = await admin.from('convocatorias').update({ recibido_en: ahora, recibido_canal: canal, ...(conPor ? { recibido_por: 'confirmacion' } : {}) }).eq('id', c.id).is('recibido_en', null);
       if (error) { console.error(error); return responder(res, 500, { error: 'No se pudo registrar. Intente más tarde.' }); }
       return responder(res, 200, { ok: true, fecha: fechaHoraEc(ahora) });
     } catch (err) { console.error(err); return responder(res, 500, { error: 'No se pudo registrar. Intente más tarde.' }); }
@@ -84,10 +101,9 @@ export default async function handler(req, res) {
     if (!c) return noValido('El enlace no es válido o fue anulado.');
     if (c.vence && c.vence < hoyEc()) return noValido('El enlace ya venció.');
     extra = bloqueRecibido(c, t);
-    if (c.recibido_en) sello = `<p class="sello">✓ Recepción electrónica confirmada por el representante el ${esc(fechaHoraEc(c.recibido_en))} (${esc(CANAL[c.recibido_canal] || 'enlace')}) · ZauLink</p>`;
-    if ('abierto_en' in c && !c.abierto_en && !esRobot(req.headers?.['user-agent'])) {
-      try { await admin.from('convocatorias').update({ abierto_en: new Date().toISOString() }).eq('id', c.id).is('abierto_en', null); } catch {}
-    }
+    if (c.recibido_en) sello = c.recibido_por === 'apertura'
+      ? `<p class="sello">✓ Recepción electrónica: el representante abrió esta convocatoria el ${esc(fechaHoraEc(c.recibido_en))} (${esc(CANAL[c.recibido_canal] || 'enlace')}) · ZauLink</p>`
+      : `<p class="sello">✓ Recepción electrónica confirmada por el representante el ${esc(fechaHoraEc(c.recibido_en))} (${esc(CANAL[c.recibido_canal] || 'enlace')}) · ZauLink</p>`;
     const [{ data: e }, { data: p }] = await Promise.all([
       admin.from('estudiantes').select('nombre,curso_id,representante').eq('id', c.estudiante_id).maybeSingle(),
       admin.from('perfiles').select('nombre,firma_img,usar_firma,jornada').eq('id', c.docente_id).maybeSingle()

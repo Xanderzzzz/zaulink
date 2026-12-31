@@ -168,7 +168,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 98;
+const VERSION = 99;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -661,7 +661,7 @@ function vHoy() {
     porImprimir.length && ['verde', `Imprimir ${porImprimir.length} convocatoria${porImprimir.length > 1 ? 's' : ''} nueva${porImprimir.length > 1 ? 's' : ''}`, 'convir'],
     !D.cursos.length && ['naranja', 'Crea tu primer curso y agrega a tus estudiantes', 'cursos'],
   ].filter(Boolean);
-  const recep = c => { const v = convDeCita(c); return v?.recibido_en ? '<span class="hoy-ok">✓ Recibió</span>' : v?.token && 'recibido_en' in v ? '<span class="hoy-sin">Sin confirmar</span>' : ''; };
+  const recep = c => { const v = convDeCita(c); return v?.recibido_en ? '<span class="hoy-ok">✓ Recibió</span>' : v?.token && 'recibido_en' in v ? '<span class="hoy-sin">No la ha abierto</span>' : ''; };
   const tarjeta = (cls, tit, num, sub, tab) => `<button class="hoy-t ${cls}" data-${tab === 'convir' ? 'convir' : 'tab'}="${tab === 'convir' ? '1' : tab}"><span class="hoy-tt">${tit}</span><span class="hoy-n">${num}</span><span class="hoy-s">${sub}</span></button>`;
   const accesos = [
     ['mas1', 'Nuevo comunicado', 'Correo y WhatsApp', 'data-tab="panel"'],
@@ -677,7 +677,7 @@ function vHoy() {
   <div class="hoy-tarjetas">
    ${tarjeta('negra', 'Te visitan hoy', citas.length, citas.length ? citas.map(c => esc(c.hora || '')).filter(Boolean).join(' · ') || 'hoy' : 'Sin citas para hoy', 'atencion')}
    ${riesgo === null ? '' : tarjeta(riesgo?.n ? 'riesgo' : '', 'Estudiantes en riesgo', riesgo === undefined ? '…' : riesgo.n, riesgo === undefined ? 'Calculando…' : riesgo.n ? `en ${riesgo.cursos} curso${riesgo.cursos > 1 ? 's' : ''}` : 'Ninguno bajo ' + f2(umbral()), 'notas')}
-   ${(D.convs || []).some(v => 'recibido_en' in v) ? tarjeta('', 'Convocatorias sin confirmar', sinConf.length, sinConf.length ? 'el representante aún no confirma' : 'Todas confirmadas', 'atencion') : ''}
+   ${(D.convs || []).some(v => 'recibido_en' in v) ? tarjeta('', 'Convocatorias sin recibir', sinConf.length, sinConf.length ? 'el representante aún no la abre' : 'Todas recibidas', 'atencion') : ''}
    ${tarjeta('', 'Comunicados este mes', comsMes.length, `${comsMes.filter(c => c.canal === 'whatsapp').length} por WhatsApp · ${comsMes.filter(c => c.canal === 'correo').length} por correo`, 'resumen')}
   </div>
   <div class="hoy-medio">
@@ -2658,10 +2658,24 @@ const CANAL_REC = { whatsapp: 'WhatsApp', correo: 'correo' };
 const convDeCita = c => (D.convs || []).find(v => v.estudiante_id === c.estudiante_id && v.fecha_reunion === c.fecha && v.hora_reunion === c.hora);
 function recepcionTxt(v) {
   if (!v || !('recibido_en' in v) || !v.token && !v.recibido_en) return '';
-  if (v.recibido_en) return `✓ Recibido por el representante el ${fechaHoraCorta(v.recibido_en)} (${CANAL_REC[v.recibido_canal] || v.recibido_canal || 'enlace'})`;
-  return 'Enviado · el representante aún no confirma la recepción' + (v.abierto_en ? ` (abrió el enlace el ${fechaHoraCorta(v.abierto_en)})` : '');
+  const canal = CANAL_REC[v.recibido_canal] || v.recibido_canal || 'enlace';
+  if (v.recibido_en && v.recibido_por === 'apertura') return `✓ Recibida: el representante abrió la convocatoria el ${fechaHoraCorta(v.recibido_en)} (${canal})`;
+  if (v.recibido_en) return `✓ Recibida y confirmada por el representante el ${fechaHoraCorta(v.recibido_en)} (${canal})`;
+  return 'Enviada · el representante aún no abre la convocatoria' + (v.abierto_en ? ` (abrió el enlace el ${fechaHoraCorta(v.abierto_en)})` : '');
 }
-const recepcionHTML = v => { const t = recepcionTxt(v); return t ? `<span class="recep ${v.recibido_en ? 'si' : ''}">${esc(t)}</span>` : ''; };
+// «Lo abrí yo»: el docente anula una recepción por apertura si fue él quien abrió el enlace
+const recepcionHTML = v => { const t = recepcionTxt(v); return t ? `<span class="recep ${v.recibido_en ? 'si' : ''}">${esc(t)}</span>${v.recibido_por === 'apertura' && v.id ? ` <button type="button" class="enlace recep-anular" data-convanular="${v.id}" title="Si fuiste tú quien abrió el enlace, anula esta recepción">${U.armado === 'conv' + v.id ? '¿Seguro? Toca otra vez' : 'Lo abrí yo'}</button>` : ''}` : ''; };
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-convanular]'); if (!b) return;
+  const id = b.dataset.convanular, v = (D.convs || []).find(x => x.id === id); if (!v) return;
+  if (U.armado !== 'conv' + id) { U.armado = 'conv' + id; b.textContent = '¿Seguro? Toca otra vez'; return; }
+  U.armado = null; b.disabled = true;
+  try {
+    await q(sb.from('convocatorias').update({ recibido_en: null }).eq('id', id));
+    Object.assign(v, { recibido_en: null, recibido_canal: null, recibido_por: null, abierto_en: null });
+    toast('Listo: la convocatoria vuelve a quedar como no recibida'); render();
+  } catch (e) { b.disabled = false; }
+});
 const convSinTabla = e => /convocatorias|schema cache|does not exist/i.test(String(e?.message || e));
 async function cargarConvs() {
   if (!verCPP()) { D.convs = []; return; }
@@ -2752,7 +2766,9 @@ function esquelaHTML(c) {
   </div>`;
 }
 // Sello al pie de la tarjeta, solo si el representante ya confirmó la recepción (no toca los campos del formato)
-const selloRecibido = c => c?.recibido_en ? `<div class="esq-sello">✓ Recepción electrónica confirmada por el representante el ${esc(fechaHoraCorta(c.recibido_en))} (${esc(CANAL_REC[c.recibido_canal] || 'enlace')}) · ZauLink</div>` : '';
+const selloRecibido = c => !c?.recibido_en ? '' : c.recibido_por === 'apertura'
+  ? `<div class="esq-sello">✓ Recepción electrónica: el representante abrió esta convocatoria el ${esc(fechaHoraCorta(c.recibido_en))} (${esc(CANAL_REC[c.recibido_canal] || 'enlace')}) · ZauLink</div>`
+  : `<div class="esq-sello">✓ Recepción electrónica confirmada por el representante el ${esc(fechaHoraCorta(c.recibido_en))} (${esc(CANAL_REC[c.recibido_canal] || 'enlace')}) · ZauLink</div>`;
 const esquelaConSello = c => { const h = esquelaHTML(c), s = selloRecibido(c); return s ? h.replace(/<\/div>\s*$/, s + '</div>') : h; };
 function hojasConv(lista) {
   const hojas = []; for (let i = 0; i < lista.length; i += 4) hojas.push(lista.slice(i, i + 4));
