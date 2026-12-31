@@ -168,7 +168,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 99;
+const VERSION = 100;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -2677,6 +2677,13 @@ document.addEventListener('click', async ev => {
   } catch (e) { b.disabled = false; }
 });
 const convSinTabla = e => /convocatorias|schema cache|does not exist/i.test(String(e?.message || e));
+// Cada minuto, en las pantallas que muestran convocatorias, se revisa si algún representante ya la abrió o confirmó
+setInterval(async () => {
+  if (document.visibilityState !== 'visible' || !D.perfil || !verCPP() || !['hoy', 'atencion', 'plantillas'].includes(U.tab)) return;
+  const antes = JSON.stringify((D.convs || []).map(v => [v.id, v.recibido_en, v.recibido_por]));
+  await cargarConvs();
+  if (JSON.stringify((D.convs || []).map(v => [v.id, v.recibido_en, v.recibido_por])) !== antes && !document.querySelector('input:focus,textarea:focus,select:focus') && !U.armado) render();
+}, 60000);
 async function cargarConvs() {
   if (!verCPP()) { D.convs = []; return; }
   try {
