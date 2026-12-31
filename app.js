@@ -168,7 +168,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 94;
+const VERSION = 95;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -3359,9 +3359,9 @@ async function descargarMatrizSucre(c, a) {
     [[1, 'C'], [2, 'K']].forEach(([k, c0]) => acts.filter(x => secDe(x) === k && !esRef(x)).slice(0, 5).forEach((x, i) => v.set(`${colLet(colNum(c0) + i)}8`, x.nombre)));
     L.forEach((e, i) => mzTrimestre(c, a, t, e, 9 + i, v, avisos));
     hoja(NOM_T[t], v);
-    // Informe del trimestre: estudiantes con promedio menor a 7, cada dos filas (como el formato original)
+    // Informe del trimestre: estudiantes con promedio menor a 7, en filas seguidas (18 a 35)
     const bajos = L.map(e => [e, promTri(c, a, t, e.id)?.p]).filter(([, p]) => p != null && p < 7);
-    const paso = 2, cap = Math.floor((35 - 18) / paso) + 1, vi = new Map();
+    const paso = 1, cap = Math.floor((35 - 18) / paso) + 1, vi = new Map();
     for (let i = 0; i <= 17; i++) { vi.set(`A${18 + i}`, null); vi.set(`B${18 + i}`, null); }
     bajos.slice(0, cap).forEach(([e, p], i) => { vi.set(`A${18 + i * paso}`, e.nombre); vi.set(`B${18 + i * paso}`, p); });
     if (bajos.length > cap) avisos.add(`Informe del ${t}.º trimestre: hay ${bajos.length} estudiantes con nota menor a 7 y el formato tiene espacio para ${cap}.`);
@@ -3378,7 +3378,8 @@ async function descargarMatrizSucre(c, a) {
   });
   hoja('ResumenFinal', rf);
   const vf = new Map(); for (let i = 0; i <= 17; i++) { vf.set(`A${18 + i}`, null); vf.set(`B${18 + i}`, null); }
-  bajosF.slice(0, 9).forEach(([e, p], i) => { vf.set(`A${18 + i * 2}`, e.nombre); vf.set(`B${18 + i * 2}`, p); });
+  bajosF.slice(0, 18).forEach(([e, p], i) => { vf.set(`A${18 + i}`, e.nombre); vf.set(`B${18 + i}`, p); });
+  if (bajosF.length > 18) avisos.add(`Informe final: hay ${bajosF.length} estudiantes con nota final menor a 7 y el formato tiene espacio para 18.`);
   hoja('InformeFinal', vf);
   const b64 = zip.generate({ type: 'base64', compression: 'DEFLATE' });
   await descargarB64(limpiaNombreArchivo(`Matriz ${cu.nombre} ${as.nombre} ${anioLectivo()}`) + '.xlsm', b64, 'application/vnd.ms-excel.sheet.macroEnabled.12');
