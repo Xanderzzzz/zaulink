@@ -23,7 +23,7 @@ const VARS = ['estudiante','representante','curso','fecha_emision','fecha_reunio
 const usados = t => Object.keys(CAMPOS).filter(k => ((t.asunto || '') + (t.cuerpo || '')).includes('{' + k + '}'));
 const camposDe = t => Object.keys(CAMPOS).filter(k => (t.campos || []).includes(k) || usados(t).includes(k));
 const hash = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
-const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 3500); };
+const toast = (m, ms = 3500) => { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), ms); };
 const correoOk = s => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(String(s || '').trim());
 const genClave = () => { const a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; const r = crypto.getRandomValues(new Uint32Array(10)); r.forEach(n => s += a[n % a.length]); return s; };
 
@@ -168,7 +168,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 101;
+const VERSION = 102;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -3473,7 +3473,7 @@ async function guardarExcel(nombre, wb) {
   const b64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
   const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   if (window.ZauLinkApp?.guardarArchivo) { window.ZauLinkApp.guardarArchivo(nombre, b64, mime); return; }
-  if (EN_APP) { toast('Actualiza la app de ZauLink para descargar archivos, o descárgala desde la computadora.'); return; }
+  if (EN_APP) { avisoAppVieja(); return; }
   const bin = atob(b64), arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
   const url = URL.createObjectURL(new Blob([arr], { type: mime })), a = document.createElement('a');
   a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
@@ -3931,9 +3931,14 @@ async function plantillaWordB64() {
 }
 const usaWord = () => false;   // opción «Usar el Word de mi institución» retirada
 
+// La app instalada es anterior a las descargas: se indica cómo actualizarla
+function avisoAppVieja() {
+  toast(EN_PLAY ? 'Tu app de ZauLink está desactualizada. Actualízala desde Google Play para descargar archivos, o descárgalo desde la computadora.'
+    : 'Tu app de ZauLink está desactualizada. Abre Chrome, entra a zaulink.com/descargas/ZauLink.apk, instálala encima (no pierdes nada) y vuelve a intentarlo.', 9000);
+}
 async function descargarB64(nombre, b64, mime) {
   if (window.ZauLinkApp?.guardarArchivo) { window.ZauLinkApp.guardarArchivo(nombre, b64, mime); return; }
-  if (EN_APP) { toast('Actualiza la app de ZauLink para descargar archivos, o descárgalo desde la computadora.'); return; }
+  if (EN_APP) { avisoAppVieja(); return; }
   const url = URL.createObjectURL(new Blob([b64aBytes(b64)], { type: mime })), a = document.createElement('a');
   a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
   toast('Descargado: ' + nombre);
