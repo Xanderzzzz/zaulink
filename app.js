@@ -168,7 +168,7 @@ async function api(ruta, cuerpo) {
 
 // ---------- actualización automática ----------
 // Si se publica una versión nueva, la página se recarga sola (también dentro de la app de Android).
-const VERSION = 102;
+const VERSION = 103;
 async function revisarVersion() {
   try {
     const r = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -488,8 +488,8 @@ async function vAsistencia() {
    <ul class="as-lista">${ests.map((e, i) => { const m = g.marcas[e.id] || 'P'; return `<li class="as-fila m-${m}" data-asest="${e.id}"><span class="as-n"><small>${i + 1}</small> ${nombreG(e)}</span>
      <span class="as-bot" role="group" aria-label="Asistencia de ${esc(e.nombre)}">${ESTADOS_AS.map(([k, n, sg]) => `<button type="button" data-asm="${k}" aria-pressed="${m === k}" title="${n}" class="b-${k}">${sg}</button>`).join('')}</span>
      ${m === 'J' ? `<input class="as-nota" data-asnota="${e.id}" maxlength="200" placeholder="Motivo de la justificación (opcional, sin datos médicos)" value="${esc(g.notas[e.id] || '')}">` : ''}</li>`; }).join('')}</ul>
+   ${esPro() ? `<label class="check"><input type="checkbox" id="as-auto" ${avisoAuto() ? 'checked' : ''}> Avisar automáticamente por correo a los representantes (faltas y abandonos de clase)</label>` : `<p class="sample" style="margin:0">Podrás avisar por WhatsApp al guardar. El aviso automático por correo es del <button class="enlace" data-verpro="1">Plan Pro</button>.</p>`}
    <div class="as-guardar">
-    ${esPro() ? `<label class="check"><input type="checkbox" id="as-auto" ${avisoAuto() ? 'checked' : ''}> Avisar automáticamente por correo a los representantes (faltas y abandonos de clase)</label>` : `<p class="sample" style="margin:0">Podrás avisar por WhatsApp al guardar. El aviso automático por correo es del <button class="enlace" data-verpro="1">Plan Pro</button>.</p>`}
     <button class="pri" id="as-guardar">${s ? 'Guardar cambios' : 'Guardar asistencia'}</button>
    </div>` : '<p>Este curso aún no tiene estudiantes. Agrégalos en «Cursos y estudiantes».</p>'}
   </div>
